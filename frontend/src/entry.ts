@@ -1,4 +1,4 @@
-import { request } from './api'
+import { apiResponse, request } from './api'
 import { guestMode, guestThemeKey } from './guestTheme'
 
 // Sign-in needs no React, editor, fonts or export libraries. Keep the HTML form
@@ -29,6 +29,7 @@ function message(text: string) {
 async function openWorkspace(username: string) {
   system.removeEventListener('change', applyTheme)
   page.hidden = true
+  loading.textContent = 'Opening SyncSpace…'
   loading.hidden = false
   try {
     const { mount } = await import('./main')
@@ -83,13 +84,14 @@ function showLogin(googleEnabled: boolean) {
         method: 'POST',
         body: JSON.stringify(Object.fromEntries(new FormData(form))),
       })
+      if (typeof name !== 'string' || !name) throw Error('Unexpected response from SyncSpace.')
       form.reset()
       await openWorkspace(name)
     } catch (err) {
       message(
         err instanceof Error && !(err instanceof TypeError || err instanceof SyntaxError)
           ? err.message
-          : 'Could not reach SyncSpace. Check your connection and try again.',
+          : 'The SyncSpace server is unavailable. Please try again shortly.',
       )
       submit.disabled = switchAccount.disabled = google.disabled = false
     }
@@ -105,23 +107,37 @@ async function start() {
     new URLSearchParams(location.hash.slice(1)).get('view')
   // Use the preloaded response on every route, including public file links.
   // Read-only links open independently of the visitor's account.
-  const status = fetch('/api/session', { signal: AbortSignal.timeout(10000) })
+  const status = fetch('/api/session', { signal: AbortSignal.timeout(75000) })
   if (preview) {
     void status.catch(() => {})
     return openWorkspace('')
   }
   const timer = window.setTimeout(() => {
+    loading.textContent = 'Connecting to SyncSpace… Starting the server can take a minute.'
     loading.hidden = false
   }, 700)
   try {
-    const res = await status
-    if (!res.ok) throw Error()
-    const session = await res.json()
+    const session = await apiResponse(await status)
+    if (typeof session?.username !== 'string' || typeof session?.google !== 'boolean') {
+      throw Error('SyncSpace received an invalid session response. Contact the site owner.')
+    }
     if (session.username) return openWorkspace(session.username)
     showLogin(session.google)
-  } catch {
-    showLogin(false)
-    message('Unable to check your session. Check your connection and reload, or sign in again.')
+  } catch (err) {
+    // Do not send passwords until the API responds with a valid session.
+    loading.hidden = true
+    page.hidden = false
+    form.hidden = true
+    theme.hidden = true
+    page.querySelector('h1')!.textContent = 'Unable to connect to SyncSpace'
+    const info = page.querySelector('p')!
+    info.setAttribute('role', 'alert')
+    info.textContent =
+      err instanceof Error && err.name === 'Error'
+        ? err.message
+        : 'The server may still be starting. Please try again in a minute.'
+    switchAccount.textContent = 'Try again'
+    switchAccount.onclick = () => location.reload()
   } finally {
     clearTimeout(timer)
   }
