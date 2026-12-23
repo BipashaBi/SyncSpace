@@ -3,13 +3,19 @@
   "name": "syncspace",
   "compatibility_date": "2026-05-14",
   "observability": {
-    "enabled": true
+    "enabled": false
   },
   "assets": {
     "directory": "./dist",
-    "not_found_handling": "single-page-application"
+    "not_found_handling": "single-page-application",
+    "binding": "ASSETS",
+    "run_worker_first": [
+      "/api",
+      "/api/*"
+    ]
   },
   "compatibility_flags": [
     "nodejs_compat"
-  ]
+  ],
+  "main": "worker.mjs"
 }

@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"crypto/rand"
+	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -74,6 +75,7 @@ func decode(w http.ResponseWriter, r *http.Request, dest any) bool {
 	return true
 }
 func (s *server) routes() http.Handler {
+	proxySecret := os.Getenv("PROXY_SECRET")
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/health", func(w http.ResponseWriter, r *http.Request) { respond(w, 200, "ok") })
 	mux.HandleFunc("GET /api/auth/google/config", s.googleConfig)
@@ -116,6 +118,17 @@ func (s *server) routes() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
+		// Only a trusted proxy may supply the public host for Google sign-in.
+		// Render's own health probe must work without the proxy.
+		if proxySecret != "" && !(r.Method == http.MethodGet && r.URL.Path == "/api/health") {
+			host := r.Header.Get("X-SyncSpace-Host")
+			token := r.Header.Get("X-SyncSpace-Proxy")
+			if subtle.ConstantTimeCompare([]byte(token), []byte(proxySecret)) != 1 || !s.origins["https://"+host] {
+				fail(w, http.StatusForbidden, "Use the configured SyncSpace site")
+				return
+			}
+			r.Host = host
+		}
 		origin := r.Header.Get("Origin")
 		if (origin != "" || r.Method != "GET" || r.URL.Path == "/api/ws") && !s.origins[origin] {
 			fail(w, 403, "Origin denied")

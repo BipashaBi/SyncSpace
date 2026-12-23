@@ -2,6 +2,8 @@
 
 This package includes the React frontend, Go server, Node.js collaboration worker and Docker configuration. Use the files in this download. The original GitHub repository may have an earlier version.
 
+**Using Cloudflare Workers and Render?** Follow the [SyncSpace sign-in and deployment guide](docs/WORKERS.md) to connect the frontend, API and live editing.
+
 ## 1. Run it on your computer
 
 1. Install and start [Docker Desktop](https://docs.docker.com/desktop/) on Windows or macOS. On Linux, use [Docker Engine](https://docs.docker.com/engine/install/) with the Compose plugin. Use Linux containers.

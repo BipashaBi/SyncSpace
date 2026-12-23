@@ -140,6 +140,7 @@ dialog {
 }
 
 .auth-page[hidden],
+.auth-card [hidden],
 [data-theme='dark'] .moon,
 :root:not([data-theme='dark']) .sun {
   display: none;
