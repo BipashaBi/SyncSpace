@@ -1,34 +1,154 @@
 <!doctype html>
 <html lang="en">
-
   <head>
-
     <meta charset="UTF-8" />
-
-    <link
-      rel="icon"
-      type="image/png"
-      href="/favicon.png"
-    />
-
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>SyncSpace – Collaborative Documents, Presentations and Spreadsheets</title>
     <meta
-      name="viewport"
-      content="width=device-width, initial-scale=1.0"
+      name="description"
+      content="Write documents, design presentations and build spreadsheets together in SyncSpace. Share files securely and export your work to PDF, PowerPoint or Excel."
     />
-
-    <title>SyncSpace</title>
-
+    <link rel="icon" type="image/svg+xml" href="/mark.svg" />
+    <link
+      rel="ai-catalog"
+      type="application/ai-catalog+json"
+      href="/.well-known/ai-catalog.json"
+    />
+    <link rel="preload" href="/api/session" as="fetch" crossorigin />
+    <style>
+      @import './src/index.css';
+      @import './src/auth.css';
+    </style>
+    <script type="module" src="/src/entry.ts"></script>
   </head>
-
   <body>
-
-    <div id="root"></div>
-
-    <script
-      type="module"
-      src="/src/main.tsx"
-    ></script>
-
+    <div id="root">
+      <noscript>Enable JavaScript to sign in to SyncSpace and edit shared files.</noscript>
+      <p id="loading" role="status" hidden>Opening SyncSpace…</p>
+      <main id="signin" class="auth-page" hidden>
+        <section class="auth-card" aria-labelledby="heading">
+          <div class="auth-brand">
+            <span class="brand"
+              ><img src="/mark.svg" width="33" height="33" alt="" />SyncSpace</span
+            >
+            <button type="button" class="theme-switch" aria-label="Switch to dark mode">
+              <svg
+                aria-hidden="true"
+                width="19"
+                height="19"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <path class="moon" d="M20.98 13A9 9 0 0 1 11 3a9 9 0 1 0 9.98 10Z" />
+                <g class="sun">
+                  <circle cx="12" cy="12" r="4" />
+                  <path
+                    d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M19 5l-1.5 1.5m-11 11L5 19"
+                  />
+                </g>
+              </svg>
+            </button>
+          </div>
+          <h1 id="heading">Sign in to SyncSpace</h1>
+          <p>Create and share documents, presentations and spreadsheets in real time.</p>
+          <div id="oauth" hidden>
+            <button type="button" class="google">
+              <svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24">
+                <path
+                  fill="#4285f4"
+                  d="M23 12c0-.8-.07-1.5-.2-2H12v4.3h6.2c-.32 1.4-1.07 2.5-2.3 3.3v3h3.8C21.8 18.6 23 15.6 23 12Z"
+                />
+                <path
+                  fill="#34a853"
+                  d="M12 23c3 0 5.8-1 7.7-2.4l-3.8-3c-1 .65-2.4 1.1-3.9 1.1-3 0-5.5-1.96-6.45-4.62H1.6v3.08A11.4 11.4 0 0 0 12 23Z"
+                />
+                <path
+                  fill="#fbbc05"
+                  d="M5.55 14.08a6.8 6.8 0 0 1 0-4.16V6.84H1.6a11.3 11.3 0 0 0 0 10.32Z"
+                />
+                <path
+                  fill="#ea4335"
+                  d="M12 5.3c1.8 0 3.4.6 4.7 1.8l3.2-3.2A11.3 11.3 0 0 0 1.6 6.84l3.95 3.08A6.84 6.84 0 0 1 12 5.3Z"
+                />
+              </svg>
+              Continue with Google
+            </button>
+            <div class="divider">or</div>
+          </div>
+          <form method="post" action="/api/login">
+            <label
+              >Username
+              <span>
+                <svg
+                  aria-hidden="true"
+                  width="17"
+                  height="17"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                >
+                  <circle cx="12" cy="8" r="5" />
+                  <path d="M3 22a9 9 0 0 1 18 0" />
+                </svg>
+                <input
+                  name="username"
+                  autocomplete="username"
+                  required
+                  minlength="3"
+                  maxlength="32"
+                  autocapitalize="none"
+                  spellcheck="false"
+                  pattern="[a-zA-Z0-9][a-zA-Z0-9_\-]{2,31}"
+                />
+              </span>
+            </label>
+            <label
+              >Password
+              <span>
+                <svg
+                  aria-hidden="true"
+                  width="17"
+                  height="17"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                >
+                  <rect x="4" y="10" width="16" height="11" rx="2" />
+                  <path d="M7 10V7a5 5 0 0 1 10 0v3" />
+                </svg>
+                <input
+                  type="password"
+                  name="password"
+                  autocomplete="current-password"
+                  required
+                  minlength="8"
+                  maxlength="72"
+                  aria-describedby="password-help"
+                />
+              </span>
+            </label>
+            <small id="password-help" hidden>Use at least 8 characters for your password.</small>
+          <p class="error" role="alert" hidden></p>
+            <button type="submit" class="primary">
+              <span>Sign in</span>
+              <svg
+                aria-hidden="true"
+                width="17"
+                height="17"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+              >
+                <path d="M4 12h16m-7-7 7 7-7 7" />
+              </svg>
+            </button>
+          </form>
+          <button type="button" class="switch-account">New here? Create an account</button>
+        </section>
+      </main>
+    </div>
   </body>
-
 </html>

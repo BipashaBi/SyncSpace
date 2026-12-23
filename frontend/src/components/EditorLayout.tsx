@@ -6,7 +6,7 @@ import Sidebar
 
 function EditorLayout({
   children
-}: any) {
+}: { children: React.ReactNode }) {
 
   return (
 

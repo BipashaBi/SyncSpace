@@ -1,972 +1,418 @@
-import {
-  useLexicalComposerContext
-} from '@lexical/react/LexicalComposerContext'
+import { useWorkspaceOptions } from '../workspaceOptions'
+import Comments from './Comments'
+import { EditorPreferencesButton } from './EditorPreferencesPanel'
+import { documentStyle, paperSizes, useEditorPreferences } from '../editorPreferences'
+import type { Doc } from 'yjs'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { LexicalCollaboration } from '@lexical/react/LexicalCollaborationContext'
+import { LexicalComposer } from '@lexical/react/LexicalComposer'
+import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
+import { ContentEditable } from '@lexical/react/LexicalContentEditable'
+import { RichTextPlugin } from '@lexical/react/LexicalRichTextPlugin'
+import { LexicalErrorBoundary } from '@lexical/react/LexicalErrorBoundary'
+import { CollaborationPlugin } from '@lexical/react/LexicalCollaborationPlugin'
+import { ListPlugin } from '@lexical/react/LexicalListPlugin'
+import { ListItemNode, ListNode } from '@lexical/list'
+import { $isHeadingNode, HeadingNode, QuoteNode } from '@lexical/rich-text'
+import { $getRoot } from 'lexical'
+import { FileText, ListTree, Maximize, Minimize, Minus, PanelLeft, Plus, X } from 'lucide-react'
 
-import '../theme.css'
-
+import { useDocument, type Cursor } from './useDocument'
 import Toolbar from './Toolbar'
+import EditorNavbar from './EditorNavbar'
 
-import EditorNavbar
-  from './EditorNavbar'
-
-import {
-  useRef,
-  useEffect,
-  useState
-} from 'react'
-
-import {
-  TextNode
-} from 'lexical'
-
-import {
-  OnChangePlugin
-} from '@lexical/react/LexicalOnChangePlugin'
-
-import {
-  LexicalComposer
-} from '@lexical/react/LexicalComposer'
-
-import {
-  RichTextPlugin
-} from '@lexical/react/LexicalRichTextPlugin'
-
-import {
-  ContentEditable
-} from '@lexical/react/LexicalContentEditable'
-
-import {
-  HistoryPlugin
-} from '@lexical/react/LexicalHistoryPlugin'
-
-// Base URLs come from env so local dev and production
-// use the same code. See .env.local / .env.production.
-const API_URL = import.meta.env.VITE_API_URL
-const WS_URL = import.meta.env.VITE_WS_URL
-
-const theme = {
-
-  text: {
-
-    bold: 'editor-text-bold',
-
-    italic: 'editor-text-italic',
-
-    underline: 'editor-text-underline'
-  }
+const config = {
+  namespace: 'SyncSpace',
+  editable: false,
+  editorState: null,
+  nodes: [HeadingNode, QuoteNode, ListNode, ListItemNode],
+  theme: {
+    text: {
+      bold: 'bold',
+      italic: 'italic',
+      underline: 'underline',
+      strikethrough: 'strike',
+      underlineStrikethrough: 'underline-strike',
+      highlight: 'highlight',
+    },
+  },
+  onError(error: Error) {
+    throw error
+  },
 }
 
-function Editor({
-  roomId
-}: {
-  roomId: string
-}) {
-
-  const editorRef = useRef<any>(null)
-
-  const isRemoteUpdate = useRef(false)
-
-  const hasLoadedDocument = useRef(false)
-
-  const socketRef =
-    useRef<WebSocket | null>(null)
-
-  const saveTimeoutRef =
-    useRef<number | null>(null)
-
-  const [typingUser,
-    setTypingUser] =
-    useState('')
-
-  const [activeUsers,
-    setActiveUsers] =
-    useState(1)
-  const [liveCursors,
-  setLiveCursors] =
-  useState<any[]>([])
-
-  const [documentTitle,
-    setDocumentTitle] =
-    useState('Untitled Document')
-
-  const [user] = useState({
-
-    id: crypto.randomUUID(),
-
-    name:
-      'User ' +
-      Math.floor(
-        Math.random() * 100
-      ),
-
-    color:
-      '#' +
-      Math.floor(
-        Math.random() * 16777215
-      ).toString(16)
-  })
-
-  useEffect(() => {
-
-    const socket = new WebSocket(
-      `${WS_URL}/ws?room=${roomId}`
-    )
-
-    socketRef.current = socket
-
-    socket.onopen = () => {
-
-      console.log(
-        'Connected to websocket server'
-      )
-    }
-
-    socket.onmessage = (event) => {
-
-      let data
-
-      try {
-
-        data = JSON.parse(event.data)
-
-      } catch (err) {
-
-        console.error(
-          'WebSocket parse error:',
-          err
-        )
-
-        return
-      }
-
-      if (
-        !hasLoadedDocument.current
-      ) {
-        return
-      }
-
-      if (data.type === 'typing') {
-
-        if (
-          data.user?.name !==
-          user.name
-        ) {
-
-          setTypingUser(
-            data.user.name
-          )
-
-          setTimeout(() => {
-
-            setTypingUser('')
-
-          }, 1200)
-        }
-
-        return
-      }
-
-      if (data.type === 'cursor') {
-
-  if (
-    data.user?.id !==
-    user.id
-  ) {
-
-    setLiveCursors(prev => {
-
-      const filtered =
-        prev.filter(
-
-          (cursor: any) =>
-
-            cursor.user.id !==
-            data.user.id
-        )
-
-      return [
-        ...filtered,
-        data
-      ]
-    })
-  }
-
-  return
-}
-
-      if (data.type === 'users') {
-
-        setActiveUsers(data.count)
-
-        return
-      }
-
-      if (data.type === 'content') {
-
-        if (
-          !data.content ||
-          !data.content.root
-        ) {
-
-          console.log(
-            'Invalid content received'
-          )
-
-          return
-        }
-
-        if (editorRef.current) {
-
-          isRemoteUpdate.current =
-            true
-
-          try {
-
-            const parsedState =
-              editorRef.current.parseEditorState(
-                JSON.stringify(
-                  data.content
-                )
-              )
-
-            editorRef.current.setEditorState(
-              parsedState
-            )
-
-          } catch (err) {
-
-            console.error(
-              'Realtime parse error:',
-              err
-            )
-          }
-        }
-
-        return
-      }
-    }
-
-    return () => {
-      socket.close()
-    }
-
-  }, [roomId])
-
-  const initialConfig = {
-
-    namespace: 'GoogleDocsClone',
-
-    theme,
-
-    nodes: [
-      TextNode
-    ],
-
-    editorState: undefined,
-
-    onError(error: Error) {
-      throw error
-    }
-  }
-
+export default function Editor({ roomId }: { roomId: string }) {
   return (
-
-    <LexicalComposer
-      initialConfig={initialConfig}
-    >
-
-      <EditorContent
-
-        roomId={roomId}
-
-        editorRef={editorRef}
-
-        hasLoadedDocument={
-          hasLoadedDocument
-        }
-
-        isRemoteUpdate={
-          isRemoteUpdate
-        }
-
-        socketRef={socketRef}
-
-        saveTimeoutRef={
-          saveTimeoutRef
-        }
-
-        documentTitle={
-          documentTitle
-        }
-
-        setDocumentTitle={
-          setDocumentTitle
-        }
-
-        activeUsers={activeUsers}
-
-        typingUser={typingUser}
-
-        liveCursors={liveCursors}
-
-
-        user={user}
-
-      />
-
-    </LexicalComposer>
+    <LexicalCollaboration>
+      <LexicalComposer initialConfig={config}>
+        <Workspace roomId={roomId} />
+      </LexicalComposer>
+    </LexicalCollaboration>
   )
 }
 
-function LoadDocumentPlugin({
-
-  roomId,
-
-  editorRef,
-
-  hasLoadedDocument,
-
-  isRemoteUpdate,
-
-  setDocumentTitle
-
-}: any) {
-
-  const [editor] =
-    useLexicalComposerContext()
-
+// A text offset works across clients with different screen widths and zoom levels.
+function RemoteCarets({ cursors }: { cursors: Cursor[] }) {
+  const [editor] = useLexicalComposerContext()
+  const layer = useRef<HTMLDivElement>(null)
   useEffect(() => {
-
-    editorRef.current = editor
-
-    fetch(
-      `${API_URL}/load?roomId=${roomId}`
-    )
-
-      .then(res => res.json())
-
-      .then(data => {
-
-        if (data.title) {
-
-          setDocumentTitle(
-            data.title
-          )
-        }
-
-        if (
-          data.content &&
-          data.content.root
-        ) {
-
-          try {
-
-            const loadedState =
-              editor.parseEditorState(
-                JSON.stringify(
-                  data.content
-                )
-              )
-
-            isRemoteUpdate.current =
-              true
-
-            editor.setEditorState(
-              loadedState
-            )
-
-          } catch (err) {
-
-            console.error(
-              'Load parse error:',
-              err
-            )
+    const root = editor.getRootElement()
+    const overlay = layer.current
+    if (!root || !overlay || !cursors.length) return
+    function place() {
+      if (!root || !overlay) return
+      const bounds = overlay.getBoundingClientRect()
+      const scale = bounds.width / overlay.offsetWidth
+      if (!scale) return
+      // Read every range before moving any caret, avoiding a layout per collaborator.
+      const positions = cursors.map((cursor) => {
+        const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
+        let offset = cursor.offset
+        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+          const length = node.textContent?.length ?? 0
+          if (offset > length) {
+            offset -= length
+            continue
           }
+          const range = document.createRange()
+          range.setStart(node, offset)
+          range.collapse(true)
+          return range.getBoundingClientRect()
         }
-
-        hasLoadedDocument.current =
-          true
       })
-
-      .catch(err => {
-
-        console.error(
-          'Load error:',
-          err
-        )
-
-        hasLoadedDocument.current =
-          true
+      positions.forEach((rect, i) => {
+        const caret = overlay.children[i] as HTMLElement
+        if (!caret) return
+        caret.hidden = !rect?.height
+        if (rect?.height) {
+          caret.style.left = (rect.left - bounds.left) / scale + 'px'
+          caret.style.top = (rect.top - bounds.top) / scale + 'px'
+          caret.style.height = rect.height / scale + 'px'
+        }
       })
-
-  }, [])
-
-  return null
+    }
+    let frame = 0
+    function schedule() {
+      if (!frame)
+        frame = requestAnimationFrame(() => {
+          frame = 0
+          place()
+        })
+    }
+    const observer = new ResizeObserver(schedule)
+    observer.observe(root)
+    const stop = editor.registerUpdateListener(schedule)
+    return () => {
+      cancelAnimationFrame(frame)
+      observer.disconnect()
+      stop()
+    }
+  }, [cursors, editor])
+  return (
+    <div className="carets" ref={layer} aria-hidden="true">
+      {cursors.map((c) => (
+        <span key={c.id} style={{ background: c.color }}>
+          <small>{c.name}</small>
+        </span>
+      ))}
+    </div>
+  )
 }
 
-function EditorContent({
-
-  roomId,
-
-  editorRef,
-
-  hasLoadedDocument,
-
-  isRemoteUpdate,
-
-  socketRef,
-
-  saveTimeoutRef,
-
-  documentTitle,
-
-  setDocumentTitle,
-
-  activeUsers,
-
-  typingUser,
-
-  liveCursors,
-
-  user
-
-}: any) {
-
-  const documentTitleRef =
-    useRef(documentTitle)
-
-  // Throttle for content broadcasts: send at most once per
-  // THROTTLE_MS, with a trailing send so the final state
-  // always goes out. Prevents shipping the entire document
-  // on every single keystroke.
-  const THROTTLE_MS = 150
-
-  const lastContentSendRef =
-    useRef(0)
-
-  const contentSendTimeoutRef =
-    useRef<number | null>(null)
-
-  const sendContent = (
-    editorJSON: any
-  ) => {
-
-    const message = JSON.stringify({
-
-      type: 'content',
-
-      content: editorJSON,
-
-      user
-    })
-
-    const now = Date.now()
-
-    const elapsed =
-      now - lastContentSendRef.current
-
-    if (contentSendTimeoutRef.current) {
-
-      clearTimeout(
-        contentSendTimeoutRef.current
-      )
-
-      contentSendTimeoutRef.current =
-        null
-    }
-
-    if (elapsed >= THROTTLE_MS) {
-
-      lastContentSendRef.current = now
-
-      socketRef.current?.send(message)
-
-    } else {
-
-      // Trailing send: fire once the window elapses,
-      // carrying the latest state.
-      contentSendTimeoutRef.current =
-        window.setTimeout(() => {
-
-          lastContentSendRef.current =
-            Date.now()
-
-          socketRef.current?.send(
-            message
+function Workspace({ roomId }: { roomId: string }) {
+  const [editor] = useLexicalComposerContext()
+  const doc = useDocument(roomId)
+  const provider = doc.provider
+  const providerFactory = useCallback(
+    (id: string, map: Map<string, Doc>) => {
+      map.set(id, provider.doc)
+      return provider
+    },
+    [provider],
+  )
+  const {
+    prefs: { shortcuts },
+  } = useWorkspaceOptions()
+  const { prefs } = useEditorPreferences()
+  const [desktopView, setDesktopView] = useState(() => window.innerWidth >= 1150)
+  const [localOutline, setOutline] = useState<boolean>()
+  const [localFocus, setFocus] = useState<boolean>()
+  const [localZoom, setZoom] = useState<number>()
+  const outline = localOutline ?? (desktopView && prefs.outline)
+  const focus = localFocus ?? (prefs.focus && doc.editable)
+  const zoom = localZoom ?? prefs.zoom
+  const [headings, setHeadings] = useState<{ key: string; text: string; level: string }[]>([])
+  const [words, setWords] = useState(0)
+  const [active, setActive] = useState('')
+  const view = useRef<HTMLDivElement>(null)
+  const available = doc.status !== 'loading' && doc.status !== 'unavailable'
+  useEffect(
+    () =>
+      editor.registerUpdateListener(({ editorState, dirtyElements, dirtyLeaves }) => {
+        if (!dirtyElements.size && !dirtyLeaves.size) return
+        editorState.read(() => {
+          const root = $getRoot()
+          setWords(root.getTextContent().match(/\S+/gu)?.length || 0)
+          setHeadings(
+            root
+              .getChildren()
+              .filter($isHeadingNode)
+              .map((node) => ({
+                key: node.getKey(),
+                text: node.getTextContent(),
+                level: node.getTag(),
+              }))
+              .filter((item) => item.text.trim()),
           )
-
-        }, THROTTLE_MS - elapsed)
-    }
-  }
+        })
+      }),
+    [editor],
+  )
 
   useEffect(() => {
-
-    documentTitleRef.current =
-      documentTitle
-
-  }, [documentTitle])
-
-  const scheduleSave = (
-    title: string,
-    contentJSON?: any
-  ) => {
-
-    if (saveTimeoutRef.current) {
-
-      clearTimeout(
-        saveTimeoutRef.current
-      )
-    }
-
-    saveTimeoutRef.current =
-      window.setTimeout(() => {
-
-        const content =
-          contentJSON ??
-          editorRef.current
-            ?.getEditorState()
-            .toJSON()
-
-        if (!content) return
-
-        fetch(
-          `${API_URL}/save`,
-          {
-
-            method: 'POST',
-
-            headers: {
-              'Content-Type':
-                'application/json'
-            },
-
-            body: JSON.stringify({
-
-              roomId,
-
-              title,
-
-              content
-            })
-          }
-        )
-
-          .then(() => {
-
-            console.log(
-              'Document autosaved'
-            )
-          })
-
-          .catch(err => {
-
-            console.error(
-              'Save error:',
-              err
-            )
-          })
-
-      }, 1000)
-  }
-
-  return (
-
-    <div
-      style={{
-        background: '#f1f3f4',
-        minHeight: '100vh'
-      }}
-    >
-
-      <EditorNavbar
-
-        documentTitle={
-          documentTitle
+    function escape(e: KeyboardEvent) {
+      if (document.querySelector('dialog[open]') || e.isComposing || e.repeat) return
+      if (shortcuts && e.altKey && e.shiftKey && !e.ctrlKey && !e.metaKey && available) {
+        if (e.code === 'KeyF') {
+          e.preventDefault()
+          setFocus(!focus)
         }
+        if (e.code === 'KeyO') {
+          e.preventDefault()
+          setFocus(false)
+          setOutline(focus || !outline)
+        }
+      }
+      if (e.key === 'Escape') {
+        setFocus(false)
+        if (window.innerWidth < 1150) setOutline(false)
+      }
+    }
+    const desktop = window.matchMedia('(min-width: 1150px)')
+    const resize = () => {
+      setDesktopView(desktop.matches)
+      setOutline(undefined)
+    }
+    desktop.addEventListener('change', resize)
+    window.addEventListener('keydown', escape)
+    return () => {
+      desktop.removeEventListener('change', resize)
+      window.removeEventListener('keydown', escape)
+    }
+  }, [shortcuts, available, focus, outline])
 
-        setDocumentTitle={(
-          title: string
-        ) => {
-
-          setDocumentTitle(title)
-
-          documentTitleRef.current =
-            title
-
-          scheduleSave(title)
-        }}
-
-      />
-
-      <div
-        style={{
-          paddingTop: '40px',
-          paddingBottom: '60px'
-        }}
-      >
-
-        <div
-          style={{
-
-            width: 'min(850px, 95vw)',
-
-            margin: '0 auto',
-
-            background: 'white',
-
-            minHeight: '1100px',
-
-            padding: 'clamp(16px, 8vw, 80px) clamp(12px, 9vw, 90px)',
-
-            boxShadow:
-              '0 1px 12px rgba(0,0,0,0.15)',
-
-            borderRadius: '2px',
-
-            position: 'relative'
+  function jump(key: string) {
+    const area = view.current
+    const element = editor.getElementByKey(key)
+    if (area && element) {
+      area.scrollTop += element.getBoundingClientRect().top - area.getBoundingClientRect().top - 35
+    } else if (area) area.scrollTop = 0
+    setActive(key)
+    if (window.innerWidth < 1150) setOutline(false)
+  }
+  if (doc.status === 'unavailable')
+    return (
+      <main className="auth-page">
+        <section className="auth-card">
+          <h1>Document unavailable</h1>
+          <p role="alert">{doc.reason}</p>
+          <button className="primary" onClick={() => location.reload()}>
+            Try again
+          </button>
+          <a href="/" className="switch-account">
+            Back to documents
+          </a>
+        </section>
+      </main>
+    )
+  const showOutline = outline && !focus
+  const focusLabel = focus ? 'Exit focus mode' : 'Focus mode'
+  return (
+    <div className={'workspace' + (focus ? ' focus' : '')}>
+      <style>{'@page { size: ' + paperSizes[prefs.pageSize].css + '; }'}</style>
+      <EditorNavbar doc={doc} />
+      <div className="toolbar" role="region" aria-label="Document tools" inert={!available}>
+        <button
+          className="tool"
+          title="Document outline"
+          aria-label="Document outline"
+          aria-expanded={outline}
+          onClick={() => setOutline(!outline)}
+        >
+          <PanelLeft size={18} />
+        </button>
+        <div className="tool-scroll">
+          {doc.role === 'viewer' && available ? (
+            <span className="readonly">View only</span>
+          ) : (
+            <Toolbar />
+          )}
+        </div>
+        <button
+          className="tool"
+          title={focusLabel}
+          aria-label={focusLabel}
+          onClick={() => setFocus(true)}
+        >
+          <Maximize size={17} />
+        </button>
+      </div>
+      {focus && (
+        <button className="exit" onClick={() => setFocus(false)}>
+          <Minimize size={17} />
+          Exit focus
+        </button>
+      )}
+      {doc.reason && available && (
+        <div className="notice" role="alert">
+          {doc.reason}
+          {doc.status === 'failed' && <button onClick={() => location.reload()}>Reload</button>}
+          {doc.status === 'failed' && doc.reason.includes('resetting') && (
+            <button
+              onClick={() => {
+                if (confirm('Discard all unsent edits for this document on this device?'))
+                  void doc.provider.discard()
+              }}
+            >
+              Reset local edits
+            </button>
+          )}
+        </div>
+      )}
+      {doc.status === 'offline' && (
+        <div role="status" className="offline-note">
+          Offline · {doc.editable ? 'Edits will sync when you reconnect.' : 'Waiting to reconnect.'}
+        </div>
+      )}
+      <div className={'canvas' + (showOutline ? ' outlined' : '')}>
+        {showOutline && (
+          <>
+            <button
+              className="scrim"
+              aria-label="Dismiss outline"
+              onClick={() => setOutline(false)}
+            />
+            <nav aria-label="Headings" className="outline">
+              <div>
+                <ListTree size={17} />
+                Outline
+                <button
+                  className="tool"
+                  aria-label="Close outline"
+                  onClick={() => setOutline(false)}
+                >
+                  <X size={16} />
+                </button>
+              </div>
+              <button onClick={() => jump('')} className={!active ? 'selected' : ''}>
+                <FileText size={16} />
+                <span>{doc.title || 'Untitled document'}</span>
+              </button>
+              {headings.map((h) => (
+                <button
+                  key={h.key}
+                  onClick={() => jump(h.key)}
+                  className={h.level + (active === h.key ? ' selected' : '')}
+                >
+                  <span>{h.text}</span>
+                </button>
+              ))}
+              {!headings.length && <p>Use heading styles to add sections here.</p>}
+            </nav>
+          </>
+        )}
+        <main
+          className="scroll"
+          ref={view}
+          onScroll={(e) => {
+            const top = e.currentTarget.getBoundingClientRect().top + 65
+            setActive(
+              headings.findLast(
+                (h) =>
+                  (editor.getElementByKey(h.key)?.getBoundingClientRect().top ?? Infinity) <= top,
+              )?.key || '',
+            )
           }}
         >
-
-          <Toolbar />
-
-          <div
-            style={{
-              height: '30px'
-            }}
-          />
-
-          <RichTextPlugin
-
-            contentEditable={
-              <ContentEditable
-                style={{
-                  outline: 'none',
-                  minHeight: '800px',
-                  fontSize: '18px',
-                  lineHeight: '1.8',
-                  color: '#202124'
-                }}
-              />
-            }
-
-            placeholder={
-              <div
-                style={{
-                  color: '#94a3b8'
-                }}
-              >
-                Start typing
-              </div>
-            }
-
-            ErrorBoundary={({
-              children
-            }) => children}
-
-          />
-
-          <HistoryPlugin />
-
-          <div
-            style={{
-
-              marginTop: '30px',
-
-              display: 'flex',
-
-              alignItems: 'center',
-
-              justifyContent:
-                'space-between'
-            }}
-          >
-
-            <div
-              style={{
-
-                display: 'flex',
-
-                alignItems: 'center',
-
-                gap: '10px'
+          <article className="paper" style={{ ...documentStyle(prefs), zoom: zoom / 100 }}>
+            <textarea
+              rows={1}
+              id="doc-title"
+              aria-label="Document title"
+              title="Document title"
+              spellCheck={prefs.spellcheck}
+              value={doc.title}
+              disabled={!doc.editable}
+              maxLength={256}
+              onChange={(e) => doc.rename(e.target.value.replace(/[\r\n]+/g, ' '))}
+              data-empty={!doc.title}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+                  e.preventDefault()
+                  editor.focus(undefined, { defaultSelection: 'rootStart' })
+                }
               }}
-            >
-
-              <div
-                style={{
-
-                  width: '14px',
-
-                  height: '14px',
-
-                  borderRadius: '50%',
-
-                  background: user.color
-                }}
+            />
+            <h1 className="print-title">{doc.title || 'Untitled document'}</h1>
+            <div className="writing">
+              <RichTextPlugin
+                contentEditable={
+                  <ContentEditable
+                    aria-label="Document body"
+                    className="body"
+                    spellCheck={prefs.spellcheck}
+                  />
+                }
+                ErrorBoundary={LexicalErrorBoundary}
               />
-
-              <span
-                style={{
-                  fontWeight: 500
-                }}
-              >
-                {user.name}
-              </span>
-
+              <CollaborationPlugin
+                id={roomId}
+                username={doc.user.name}
+                cursorColor="#0284c7"
+                shouldBootstrap={false}
+                providerFactory={providerFactory}
+              />
+              <ListPlugin />
+              {prefs.cursors && <RemoteCarets cursors={doc.cursors} />}
             </div>
-
-            <div
-              style={{
-
-                display: 'flex',
-
-                alignItems: 'center'
-              }}
-            >
-
-              {Array.from({
-                length: activeUsers
-              }).map((_, index) => (
-
-                <div
-
-                  key={index}
-
-                  style={{
-
-                    width: '34px',
-
-                    height: '34px',
-
-                    borderRadius: '50%',
-
-                    background:
-                      `hsl(${index * 70}, 70%, 55%)`,
-
-                    marginLeft: '-8px',
-
-                    border:
-                      '2px solid white',
-
-                    display: 'flex',
-
-                    alignItems: 'center',
-
-                    justifyContent: 'center',
-
-                    color: 'white',
-
-                    fontWeight: 'bold',
-
-                    fontSize: '13px'
-                  }}
-                >
-                  {index + 1}
-                </div>
-
-              ))}
-
-            </div>
-
-          </div>
-
-          {liveCursors.map(
-  (cursor: any) => (
-
-    <div
-
-      key={cursor.user.id}
-
-      style={{
-
-        position: 'absolute',
-
-        top:
-          120 +
-          cursor.position * 1.5,
-
-        right: '-140px',
-
-        display: 'flex',
-
-        alignItems: 'center',
-
-        gap: '6px',
-
-        zIndex: 100
-      }}
-    >
-
-      <div
-        style={{
-
-          width: '3px',
-
-          height: '24px',
-
-          background:
-            cursor.user.color,
-
-          borderRadius: '10px'
-        }}
-      />
-
-      <div
-        style={{
-
-          background:
-            cursor.user.color,
-
-          color: 'white',
-
-          padding:
-            '4px 8px',
-
-          borderRadius: '10px',
-
-          fontSize: '12px',
-
-          fontWeight: 'bold',
-
-          whiteSpace: 'nowrap'
-        }}
-      >
-        {cursor.user.name}
+          </article>
+        </main>
       </div>
-
-    </div>
-
-))}
-
-          {typingUser && (
-
-            <div
-              style={{
-
-                marginTop: '10px',
-
-                color: '#94a3b8',
-
-                fontStyle: 'italic',
-
-                fontSize: '14px'
-              }}
-            >
-              {typingUser} is typing
-            </div>
-
-          )}
-
-          <LoadDocumentPlugin
-
-            roomId={roomId}
-
-            editorRef={editorRef}
-
-            hasLoadedDocument={
-              hasLoadedDocument
-            }
-
-            isRemoteUpdate={
-              isRemoteUpdate
-            }
-
-            setDocumentTitle={
-              setDocumentTitle
-            }
-
-          />
-          
-
-          <OnChangePlugin
-
-            onChange={(
-              _editorState,
-              editor
-            ) => {
-
-              editorRef.current =
-                editor
-
-              if (
-                !hasLoadedDocument.current
-              ) {
-                return
-              }
-
-              const editorJSON =
-                editor
-                  .getEditorState()
-                  .toJSON()
-
-              if (
-                !editorJSON ||
-                !editorJSON.root
-              ) {
-                return
-              }
-
-              if (
-                isRemoteUpdate.current
-              ) {
-
-                isRemoteUpdate.current =
-                  false
-
-                return
-              }
-
-              socketRef.current?.send(
-                JSON.stringify({
-
-                  type: 'typing',
-
-                  user
-                })
-              )
-              const selection =
-  window.getSelection()
-
-if (
-  selection &&
-  selection.anchorOffset !==
-    undefined
-) {
-
-  socketRef.current?.send(
-    JSON.stringify({
-
-      type: 'cursor',
-
-      user,
-
-      position:
-        selection.anchorOffset
-    })
-  )
-}
-
-              sendContent(editorJSON)
-
-              scheduleSave(
-                documentTitleRef.current,
-
-                JSON.parse(
-                  JSON.stringify(
-                    editorJSON
-                  )
-                )
-              )
-            }}
-
-          />
-
+      <footer>
+        <span className={'connection' + (doc.online ? ' live' : '')}>
+          {doc.preview
+            ? 'Shared view · Reload for updates'
+            : doc.online
+              ? 'Connected'
+              : available
+                ? 'Reconnecting…'
+                : doc.status === 'loading'
+                  ? 'Opening…'
+                  : 'Offline'}
+        </span>
+        {prefs.words && (
+          <span className="word-count">
+            {words.toLocaleString()} {words === 1 ? 'word' : 'words'}
+          </span>
+        )}
+        {prefs.readingTime && <span className="read-time">{Math.ceil(words / 220)} min read</span>}
+        <span className="typing">
+          {prefs.typing && doc.typing && doc.typing + ' is typing…'}
+        </span>
+        <div className="zoom">
+          <button aria-label="Zoom out" disabled={zoom <= 70} onClick={() => setZoom(zoom - 10)}>
+            <Minus size={15} />
+          </button>
+          <button aria-label={'Reset zoom, currently ' + zoom + '%'} onClick={() => setZoom(100)}>
+            {zoom}%
+          </button>
+          <button aria-label="Zoom in" disabled={zoom >= 160} onClick={() => setZoom(zoom + 10)}>
+            <Plus size={15} />
+          </button>
         </div>
-
-      </div>
-
+        {!doc.preview && <Comments doc={doc} />}
+        {!doc.preview && <EditorPreferencesButton kind={doc.kind} />}
+      </footer>
     </div>
   )
 }
-
-export default Editor

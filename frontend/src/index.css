@@ -1,21 +1,149 @@
-/* SyncSpace — global reset */
-
 :root {
-  font-family: 'Segoe UI', Roboto, Arial, sans-serif;
-  line-height: 1.5;
-  -webkit-text-size-adjust: 100%;
+  font-family: system-ui, sans-serif;
+  color: var(--text);
+  font-size: 100%;
+  color-scheme: light;
+  --base: #eff8fe;
+  --text: #132f44;
+  --panel: #ffffff;
+  --subtle: #f1f8fc;
+  --muted: #526d80;
+  --line: #d6e6f0;
+  --brand: #006fa5;
+  --sky: #49c4fc;
+  --caret: var(--sky);
+  --sky-hover: #77d6ff;
+  --tint: #d5efff;
+  --hover: #e4f4fd;
+  --placeholder: #526d80;
+  --alert: #af2543;
+  background: var(--base);
+  -webkit-font-smoothing: antialiased;
 }
-
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --base: #091725;
+  --text: #e5f5ff;
+  --panel: #102539;
+  --subtle: #142e43;
+  --muted: #a2bdd1;
+  --line: #284358;
+  --brand: #6bd2ff;
+  --sky: #4ac7ff;
+  --caret: #000;
+  --typing-surface: #535a61;
+  --sky-hover: #82dbff;
+  --tint: #154662;
+  --hover: #1d3b51;
+  --placeholder: #8fa9bc;
+  --alert: #ff96a5;
+}
 * {
   box-sizing: border-box;
 }
-
-html,
+/* Keep native blinking, selection and input method support. */
+input,
+textarea,
+[contenteditable='true'] {
+  caret-color: var(--caret);
+}
+:focus::placeholder {
+  color: transparent;
+}
+body {
+  font-size: 0.875rem;
+}
 body,
-#root {
+h1,
+h2,
+p {
   margin: 0;
+}
+button,
+select,
+input,
+a {
+  font: inherit;
+  color: inherit;
+}
+button,
+select,
+input {
+  border: 0;
+  background: none;
   padding: 0;
-  width: 100%;
-  min-height: 100vh;
-  background: #f1f3f4;
+  min-width: 0;
+}
+button,
+select {
+  cursor: pointer;
+}
+button,
+.primary,
+.brand,
+.topbar,
+.search,
+.list-title,
+.list-title label,
+.documents a {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+button {
+  justify-content: center;
+}
+button:disabled {
+  cursor: default;
+}
+button:focus-visible,
+select:focus-visible,
+a:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 1px;
+}
+svg {
+  flex-shrink: 0;
+  stroke-width: 1.85;
+}
+/* Change foreground and background together when switching themes. */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.primary {
+  background: var(--sky);
+  color: #052c46;
+  font-weight: 560;
+  padding: 0 16px;
+  height: 37px;
+  font-size: 0.8125rem;
+  border-radius: 9px;
+  box-shadow: 0 2px 3px #047bad20;
+  white-space: nowrap;
+}
+.primary:hover {
+  background: var(--sky-hover);
+}
+.primary:disabled {
+  opacity: 0.6;
+}
+.topbar {
+  min-height: 68px;
+  padding: 0 26px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
+  gap: 17px;
+}
+.brand {
+  font-size: 1.3125rem;
+  font-weight: 740;
+  letter-spacing: -1px;
+  color: var(--text);
+  gap: 8px;
 }

@@ -1,0 +1,17 @@
+# SyncSpace
+
+> SyncSpace is a collaborative workspace for writing documents, building presentations and editing spreadsheets in a browser.
+
+## Getting started
+
+- [Open SyncSpace](/) to sign in or create an account.
+- [Workspace overview](./.well-known/ai-catalog.json) describes the editors, exports and sharing options.
+- [SyncSpace source and setup guide](https://github.com/BipashaBi/SyncSpace) includes instructions for running the application.
+
+## Working with files
+
+- Create a document from a blank page or template and download it as a PDF.
+- Create slides and download an editable PowerPoint presentation (.pptx).
+- Build a spreadsheet with formulas and download an Excel workbook (.xlsx).
+- Files start private. To invite a reader, choose Share, enter their username, select Can view and choose Invite. Send the private link to that person.
+- An owner can also allow anyone with a view link to read and download the saved file. Treat these links as confidential.

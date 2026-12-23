@@ -1,0 +1,32 @@
+{
+  "specVersion": "0.91",
+  "host": {
+    "displayName": "SyncSpace"
+  },
+  "entries": [
+    {
+      "identifier": "urn:air:syncspace:workspace:guide",
+      "displayName": "SyncSpace workspace overview",
+      "type": "application/ld+json",
+      "representativeQueries": [
+        "What can I create in SyncSpace?",
+        "How can I invite someone to view a file without allowing edits?",
+        "Which file formats can I download?"
+      ],
+      "data": {
+        "@context": "https://schema.org",
+        "@type": "WebApplication",
+        "name": "SyncSpace",
+        "applicationCategory": "ProductivityApplication",
+        "operatingSystem": "Any",
+        "description": "Create and edit documents, presentations and spreadsheets together in a browser.",
+        "featureList": [
+          "Start a blank document or use a template and download a PDF.",
+          "Present slides in the browser or download a PowerPoint file (.pptx).",
+          "Use spreadsheet formulas and download an Excel workbook (.xlsx).",
+          "Files start private. Choose Share, enter a username, select Can view and choose Invite to grant read-only access. Send the private link to the invited reader."
+        ]
+      }
+    }
+  ]
+}
