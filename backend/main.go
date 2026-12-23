@@ -2,374 +2,165 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
-	"fmt"
+	"errors"
+	"io"
 	"log"
 	"net/http"
 	"os"
+	"os/signal"
+	"strings"
 	"sync"
+	"syscall"
 	"time"
 
-	"github.com/gorilla/websocket"
-	"go.mongodb.org/mongo-driver/bson"
-	"go.mongodb.org/mongo-driver/mongo/options"
+	"go.mongodb.org/mongo-driver/mongo"
 )
 
-var upgrader = websocket.Upgrader{
-	CheckOrigin: func(r *http.Request) bool {
-		return true
-	},
+type server struct {
+	docs, users  *mongo.Collection
+	accountLocks [64]sync.Mutex
+	sessions     sync.Map // opaque session ID -> *session
+	origins      map[string]bool
+	secure       bool
+	google       googleLogin
+	engine       engine
+	hub          hub
 }
 
-// Client owns its connection. All writes go through Send —
-// a single writer goroutine per client — because gorilla/websocket
-// does not allow concurrent writes on one connection.
-type Client struct {
-	Conn *websocket.Conn
-	Send chan []byte
-}
-
-type Room struct {
-	Clients map[*Client]bool
-	Mutex   sync.Mutex
-}
-
-type Message struct {
-	Type    string      `json:"type"`
-	Content interface{} `json:"content,omitempty"`
-	Count   int         `json:"count,omitempty"`
-}
-
-// FIX: the rooms map itself needs a lock. Previously two clients
-// connecting at once could write to this map concurrently, which
-// panics and kills the whole server.
-var (
-	rooms      = make(map[string]*Room)
-	roomsMutex sync.RWMutex
-)
-
-func getRoom(roomID string) *Room {
-	roomsMutex.RLock()
-	room, exists := rooms[roomID]
-	roomsMutex.RUnlock()
-
-	if exists {
-		return room
+func env(key, fallback string) string {
+	if s := os.Getenv(key); s != "" {
+		return s
 	}
-
-	roomsMutex.Lock()
-	defer roomsMutex.Unlock()
-
-	// Re-check: another goroutine may have created it between locks.
-	if room, exists := rooms[roomID]; exists {
-		return room
-	}
-
-	room = &Room{
-		Clients: make(map[*Client]bool),
-	}
-	rooms[roomID] = room
-	return room
+	return fallback
 }
 
-// removeClient detaches a client from a room and deletes the room
-// if it's now empty (previously rooms leaked forever).
-func removeClient(roomID string, room *Room, c *Client) {
-	room.Mutex.Lock()
-	if _, ok := room.Clients[c]; ok {
-		delete(room.Clients, c)
-		close(c.Send)
-	}
-	empty := len(room.Clients) == 0
-	room.Mutex.Unlock()
-
-	if empty {
-		roomsMutex.Lock()
-		if r, ok := rooms[roomID]; ok && r == room {
-			// Re-check emptiness under the room lock to avoid
-			// deleting a room that just gained a client.
-			room.Mutex.Lock()
-			if len(room.Clients) == 0 {
-				delete(rooms, roomID)
-			}
-			room.Mutex.Unlock()
-		}
-		roomsMutex.Unlock()
-	}
-}
-
-// writePump is the ONLY place that writes to a connection.
-// It also sends periodic pings so idle connections aren't
-// silently dropped by the host's proxy.
-func (c *Client) writePump() {
-	ticker := time.NewTicker(45 * time.Second)
-	defer func() {
-		ticker.Stop()
-		c.Conn.Close()
-	}()
-
-	for {
-		select {
-		case msg, ok := <-c.Send:
-			if !ok {
-				c.Conn.WriteMessage(websocket.CloseMessage, []byte{})
-				return
-			}
-			c.Conn.SetWriteDeadline(time.Now().Add(10 * time.Second))
-			if err := c.Conn.WriteMessage(websocket.TextMessage, msg); err != nil {
-				return
-			}
-		case <-ticker.C:
-			c.Conn.SetWriteDeadline(time.Now().Add(10 * time.Second))
-			if err := c.Conn.WriteMessage(websocket.PingMessage, nil); err != nil {
-				return
-			}
+func newServer(db *mongo.Database) *server {
+	s := &server{docs: db.Collection("crdt_documents"), users: db.Collection("accounts"), origins: map[string]bool{}, secure: os.Getenv("SECURE_COOKIE") == "true"}
+	for _, v := range strings.Split(env("APP_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173,http://localhost:3000,http://127.0.0.1:3000"), ",") {
+		if origin := strings.TrimSpace(v); origin != "" {
+			s.origins[origin] = true
 		}
 	}
+	s.google.configure()
+	s.hub.rooms = make(map[string]*room)
+	return s
 }
 
-func handleConnections(w http.ResponseWriter, r *http.Request) {
-	roomID := r.URL.Query().Get("room")
-	if roomID == "" {
-		roomID = "default"
+func randomID() string {
+	b := make([]byte, 32)
+	if _, err := rand.Read(b); err != nil {
+		panic(err)
 	}
-
-	ws, err := upgrader.Upgrade(w, r, nil)
-	if err != nil {
-		log.Println(err)
-		return
+	return hex.EncodeToString(b)
+}
+func respond(w http.ResponseWriter, status int, value any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	json.NewEncoder(w).Encode(value)
+}
+func fail(w http.ResponseWriter, status int, msg string) {
+	respond(w, status, map[string]string{"error": msg})
+}
+func decode(w http.ResponseWriter, r *http.Request, dest any) bool {
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10))
+	decoder.DisallowUnknownFields()
+	if decoder.Decode(dest) != nil || decoder.Decode(new(any)) != io.EOF {
+		fail(w, 400, "Invalid request")
+		return false
 	}
-
-	client := &Client{
-		Conn: ws,
-		// Buffered: broadcast never blocks on a slow client.
-		Send: make(chan []byte, 256),
+	return true
+}
+func (s *server) routes() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/health", func(w http.ResponseWriter, r *http.Request) { respond(w, 200, "ok") })
+	mux.HandleFunc("GET /api/auth/google/config", s.googleConfig)
+	mux.HandleFunc("GET /api/auth/google/start", s.googleStart)
+	mux.HandleFunc("GET /api/auth/google/callback", s.googleCallback)
+	mux.HandleFunc("PUT /api/documents/{id}/link", s.protected(s.changeLink))
+	mux.HandleFunc("POST /api/documents/{id}/view", s.readLink)
+	mux.HandleFunc("POST /api/register", s.authenticate)
+	mux.HandleFunc("POST /api/login", s.authenticate)
+	mux.HandleFunc("POST /api/logout", s.logout)
+	mux.HandleFunc("GET /api/account", s.protected(s.accountInfo))
+	for _, method := range []string{"GET ", "PUT "} {
+		mux.HandleFunc(method+"/api/account/appearance", preferenceHandler[appearance](s, "appearance"))
+		mux.HandleFunc(method+"/api/account/editor", preferenceHandler[editorPreferences](s, "editor"))
+		mux.HandleFunc(method+"/api/account/options", preferenceHandler[workspaceOptions](s, "options"))
+		mux.HandleFunc(method+"/api/account/inbox", s.protected(s.inbox))
 	}
-
-	room := getRoom(roomID)
-
-	room.Mutex.Lock()
-	room.Clients[client] = true
-	room.Mutex.Unlock()
-
-	go client.writePump()
-
-	log.Println("Client connected to room:", roomID)
-	broadcastUserCount(room)
-
-	// Keep the connection alive as long as pongs arrive.
-	ws.SetReadDeadline(time.Now().Add(90 * time.Second))
-	ws.SetPongHandler(func(string) error {
-		ws.SetReadDeadline(time.Now().Add(90 * time.Second))
-		return nil
+	mux.HandleFunc("PUT /api/account/profile", s.protected(s.saveProfile))
+	mux.HandleFunc("PUT /api/account/password", s.protected(s.changePassword))
+	mux.HandleFunc("GET /api/account/sessions", s.protected(s.listSessions))
+	mux.HandleFunc("DELETE /api/account/sessions/{id}", s.protected(s.revokeSession))
+	mux.HandleFunc("POST /api/account/logout-all", s.protected(s.logoutAll))
+	mux.HandleFunc("POST /api/account/google/start", s.protected(s.startGoogleLink))
+	mux.HandleFunc("PUT /api/account/google", s.protected(s.changeGoogle))
+	mux.HandleFunc("DELETE /api/account/google/pending", s.protected(s.cancelGoogle))
+	mux.HandleFunc("GET /api/account/storage", s.protected(s.inventory))
+	mux.HandleFunc("GET /api/account/links", s.protected(s.inventory))
+	mux.HandleFunc("POST /api/account/uploads", s.protected(s.upload))
+	mux.HandleFunc("GET /api/account/uploads/{id}", s.protected(s.upload))
+	mux.HandleFunc("POST /api/account/storage/{type}/{id}/{action}", s.protected(s.manageFile))
+	mux.HandleFunc("GET /api/documents/{id}/comments", s.protected(s.comments))
+	mux.HandleFunc("POST /api/documents/{id}/comments", s.protected(s.comments))
+	mux.HandleFunc("GET /api/session", s.sessionInfo)
+	mux.HandleFunc("GET /api/me", s.protected(func(w http.ResponseWriter, r *http.Request, u *session) { respond(w, 200, u.Name) }))
+	mux.HandleFunc("POST /api/documents", s.protected(s.create))
+	mux.HandleFunc("GET /api/documents", s.protected(s.list))
+	mux.HandleFunc("GET /api/documents/{id}", s.protected(s.describe))
+	mux.HandleFunc("PUT /api/documents/{id}/access", s.protected(s.access))
+	mux.HandleFunc("GET /api/ws", s.protected(s.socket))
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		origin := r.Header.Get("Origin")
+		if (origin != "" || r.Method != "GET" || r.URL.Path == "/api/ws") && !s.origins[origin] {
+			fail(w, 403, "Origin denied")
+			return
+		}
+		mux.ServeHTTP(w, r)
 	})
-
-	defer func() {
-		removeClient(roomID, room, client)
-		ws.Close()
-		broadcastUserCount(room)
-		log.Println("Client disconnected from room:", roomID)
-	}()
-
-	for {
-		_, rawMsg, err := ws.ReadMessage()
-		if err != nil {
-			return
-		}
-
-		var message Message
-		if err := json.Unmarshal(rawMsg, &message); err != nil {
-			log.Println("Invalid message")
-			continue
-		}
-
-		broadcast(room, client, rawMsg)
-	}
 }
 
-// FIX: broadcast no longer performs network writes while holding
-// the room lock. It snapshots nothing — it just pushes into each
-// client's buffered channel. A slow client can no longer block
-// every other client in the room (head-of-line blocking).
-func broadcast(room *Room, sender *Client, message []byte) {
-	room.Mutex.Lock()
-	defer room.Mutex.Unlock()
-
-	for client := range room.Clients {
-		if client == sender {
-			continue
-		}
-		select {
-		case client.Send <- message:
-		default:
-			// Client's buffer is full — it's too slow or dead.
-			// Drop it rather than stalling the room.
-			delete(room.Clients, client)
-			close(client.Send)
-		}
-	}
-}
-
-// FIX: previously read and mutated room.Clients with NO lock,
-// racing against broadcast() — a panic waiting to happen. Now it
-// locks, and writes go through the same per-client channel.
-func broadcastUserCount(room *Room) {
-	room.Mutex.Lock()
-	defer room.Mutex.Unlock()
-
-	message := Message{
-		Type:  "users",
-		Count: len(room.Clients),
-	}
-	jsonMsg, _ := json.Marshal(message)
-
-	for client := range room.Clients {
-		select {
-		case client.Send <- jsonMsg:
-		default:
-			delete(room.Clients, client)
-			close(client.Send)
-		}
-	}
-}
-
-func saveDocument(w http.ResponseWriter, r *http.Request) {
-	var body map[string]interface{}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		http.Error(w, err.Error(), 400)
-		return
-	}
-
-	roomID, _ := body["roomId"].(string)
-	title, _ := body["title"].(string)
-	content := body["content"]
-
-	if roomID == "" {
-		http.Error(w, "roomId is required", 400)
-		return
-	}
-
-	collection := mongoClient.Database("google_docs").Collection("documents")
-
-	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
-	defer cancel()
-
-	upsertOpts := options.Update().SetUpsert(true)
-	update := bson.M{
-		"$set": bson.M{
-			"roomId":    roomID,
-			"title":     title,
-			"content":   content,
-			"updatedAt": time.Now(),
-		},
-	}
-
-	if _, err := collection.UpdateOne(ctx, bson.M{"roomId": roomID}, update, upsertOpts); err != nil {
-		log.Println("MongoDB save error:", err)
-		http.Error(w, err.Error(), 500)
-		return
-	}
-
-	w.Write([]byte("saved"))
-}
-
-func loadDocument(w http.ResponseWriter, r *http.Request) {
-	roomID := r.URL.Query().Get("roomId")
-
-	collection := mongoClient.Database("google_docs").Collection("documents")
-
-	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
-	defer cancel()
-
-	var doc bson.M
-	if err := collection.FindOne(ctx, bson.M{"roomId": roomID}).Decode(&doc); err != nil {
-		http.Error(w, "Document not found", 404)
-		return
-	}
-
-	if oid, ok := doc["_id"]; ok {
-		doc["id"] = fmt.Sprintf("%v", oid)
-		delete(doc, "_id")
-	}
-
-	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(doc)
-}
-
-// FIX: the homepage list previously downloaded EVERY document's
-// full content. Projection returns only what the list displays.
-func getDocuments(w http.ResponseWriter, r *http.Request) {
-	collection := mongoClient.Database("google_docs").Collection("documents")
-
-	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
-	defer cancel()
-
-	findOpts := options.Find().
-		SetProjection(bson.M{
-			"roomId":    1,
-			"title":     1,
-			"updatedAt": 1,
-		}).
-		SetSort(bson.M{"updatedAt": -1})
-
-	cursor, err := collection.Find(ctx, bson.M{}, findOpts)
+func run() error {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	client, err := connectMongo(ctx)
 	if err != nil {
-		http.Error(w, err.Error(), 500)
-		return
+		return err
 	}
-
-	var documents []bson.M
-	if err := cursor.All(ctx, &documents); err != nil {
-		http.Error(w, err.Error(), 500)
-		return
+	defer client.Disconnect(context.Background())
+	s := newServer(client.Database(env("MONGO_DB", "syncspace")))
+	if err := s.indexGoogle(ctx); err != nil {
+		return err
 	}
-
-	for _, doc := range documents {
-		if oid, ok := doc["_id"]; ok {
-			doc["id"] = fmt.Sprintf("%v", oid)
-			delete(doc, "_id")
-		}
+	defer s.engine.close()
+	if _, err := s.engine.compute(job{Seed: &seed{}}); err != nil {
+		return err
 	}
-
-	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(documents)
+	srv := &http.Server{Addr: ":" + env("PORT", "8080"), Handler: s.routes(), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 20 * time.Second, IdleTimeout: 60 * time.Second}
+	done := make(chan struct{})
+	go func() {
+		<-ctx.Done()
+		shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		srv.Shutdown(shutdown)
+		s.hub.shutdown()
+		close(done)
+	}()
+	log.Println("SyncSpace listening on", srv.Addr)
+	err = srv.ListenAndServe()
+	if errors.Is(err, http.ErrServerClosed) {
+		<-done
+		return nil
+	}
+	return err
 }
-
-func enableCors(next http.HandlerFunc) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Access-Control-Allow-Origin", "*")
-		w.Header().Set("Access-Control-Allow-Headers", "Content-Type")
-		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-
-		if r.Method == "OPTIONS" {
-			return
-		}
-		next(w, r)
-	}
-}
-
-// Lightweight endpoint for uptime pings / warm-up checks.
-func healthCheck(w http.ResponseWriter, r *http.Request) {
-	w.Write([]byte("ok"))
-}
-
 func main() {
-	connectMongo()
-
-	http.HandleFunc("/ws", handleConnections)
-	http.HandleFunc("/save", enableCors(saveDocument))
-	http.HandleFunc("/load", enableCors(loadDocument))
-	http.HandleFunc("/documents", enableCors(getDocuments))
-	http.HandleFunc("/health", healthCheck)
-
-	port := os.Getenv("PORT")
-	if port == "" {
-		port = "8080"
-	}
-
-	log.Println("Server running on :" + port)
-
-	if err := http.ListenAndServe(":"+port, nil); err != nil {
+	if err := run(); err != nil {
 		log.Fatal(err)
 	}
 }

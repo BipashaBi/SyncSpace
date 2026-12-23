@@ -1,312 +1,286 @@
+import { fonts, useEditorPreferences } from '../editorPreferences'
+import { useEffect, useRef, useState } from 'react'
+import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
 import {
-  useLexicalComposerContext
-} from '@lexical/react/LexicalComposerContext'
-
-import {
-
+  $createParagraphNode,
+  $getRoot,
+  $getSelection,
+  $isRangeSelection,
+  $setSelection,
+  CAN_REDO_COMMAND,
+  CAN_UNDO_COMMAND,
+  COMMAND_PRIORITY_LOW,
+  FORMAT_ELEMENT_COMMAND,
   FORMAT_TEXT_COMMAND,
-
+  REDO_COMMAND,
   UNDO_COMMAND,
-
-  REDO_COMMAND
-
+  type ElementFormatType,
+  type RangeSelection,
+  type TextFormatType,
 } from 'lexical'
-
 import {
-
+  $createHeadingNode,
+  $createQuoteNode,
+  $isHeadingNode,
+  type HeadingTagType,
+} from '@lexical/rich-text'
+import {
+  $getSelectionStyleValueForProperty,
+  $patchStyleText,
+  $setBlocksType,
+} from '@lexical/selection'
+import {
+  $isListNode,
+  INSERT_ORDERED_LIST_COMMAND,
   INSERT_UNORDERED_LIST_COMMAND,
-
-  INSERT_ORDERED_LIST_COMMAND
-
+  REMOVE_LIST_COMMAND,
 } from '@lexical/list'
-
 import {
-
-  Bold,
-
-  Italic,
-
-  Underline,
-
-  Undo2,
-
-  Redo2,
-
-  List,
-
-  ListOrdered,
-
+  AlignCenter,
+  AlignJustify,
   AlignLeft,
-
-  ChevronDown
-
+  AlignRight,
+  Bold,
+  ChevronDown,
+  Highlighter,
+  Italic,
+  List,
+  ListOrdered,
+  Redo2,
+  Strikethrough,
+  Underline,
+  Undo2,
+  type LucideIcon,
 } from 'lucide-react'
 
-function Toolbar() {
+const formats: [TextFormatType, LucideIcon, string][] = [
+  ['bold', Bold, 'Bold'],
+  ['italic', Italic, 'Italic'],
+  ['underline', Underline, 'Underline'],
+  ['strikethrough', Strikethrough, 'Strikethrough'],
+  ['highlight', Highlighter, 'Highlight'],
+]
+const alignments = { left: AlignLeft, center: AlignCenter, right: AlignRight, justify: AlignJustify }
+const styles = {
+  paragraph: 'Normal text',
+  h1: 'Heading 1',
+  h2: 'Heading 2',
+  h3: 'Heading 3',
+  quote: 'Quote',
+}
 
-  const [editor] =
-    useLexicalComposerContext()
+export default function Toolbar() {
+  const [editor] = useLexicalComposerContext()
+  const { prefs } = useEditorPreferences()
+  const [undo, setUndo] = useState(false)
+  const [redo, setRedo] = useState(false)
+  const previous = useRef<RangeSelection | null>(null)
+  const [current, setCurrent] = useState({
+    style: 'paragraph',
+    align: 'left',
+    list: '',
+    font: '',
+    size: '',
+    marks: [] as TextFormatType[],
+  })
 
-  const buttonStyle = {
+  useEffect(() => {
+    const cleanups = [
+      editor.registerCommand(
+        CAN_UNDO_COMMAND,
+        (val) => {
+          setUndo(val)
+          return false
+        },
+        COMMAND_PRIORITY_LOW,
+      ),
+      editor.registerCommand(
+        CAN_REDO_COMMAND,
+        (val) => {
+          setRedo(val)
+          return false
+        },
+        COMMAND_PRIORITY_LOW,
+      ),
+      editor.registerUpdateListener(({ editorState, tags }) => {
+        if (tags.has('collaboration')) previous.current = null
+        editorState.read(() => {
+          const selection = $getSelection()
+          if (!$isRangeSelection(selection)) return
+          previous.current = selection.clone()
+          const node = selection.anchor.getNode().getTopLevelElement()
+          if (!node) return
+          const style = $isHeadingNode(node) ? node.getTag() : node.getType()
+          setCurrent({
+            style: style in styles ? style : 'paragraph',
+            align: node.getFormatType() || 'left',
+            list: $isListNode(node) ? node.getListType() : '',
+            marks: formats.map(([mark]) => mark).filter((mark) => selection.hasFormat(mark)),
+            font: $getSelectionStyleValueForProperty(selection, 'font-family', ''),
+            size: $getSelectionStyleValueForProperty(selection, 'font-size', ''),
+          })
+        })
+      }),
+    ]
+    return () => cleanups.forEach((stop) => stop())
+  }, [editor])
 
-    border: 'none',
-
-    background: 'transparent',
-
-    padding: '8px',
-
-    borderRadius: '6px',
-
-    cursor: 'pointer',
-
-    display: 'flex',
-
-    alignItems: 'center',
-
-    justifyContent: 'center'
-  } as const
-
+  function update(fn: (selection: RangeSelection) => void) {
+    editor.update(() => {
+      if (!$getSelection()) {
+        if (previous.current) $setSelection(previous.current.clone())
+        else $getRoot().selectEnd()
+      }
+      const selection = $getSelection()
+      if ($isRangeSelection(selection)) fn(selection)
+    })
+  }
+  function style(value: string) {
+    update((selection) => {
+      if (current.list) editor.dispatchCommand(REMOVE_LIST_COMMAND, undefined)
+      const active = $getSelection()
+      $setBlocksType($isRangeSelection(active) ? active : selection, () =>
+        value === 'paragraph'
+          ? $createParagraphNode()
+          : value === 'quote'
+            ? $createQuoteNode()
+            : $createHeadingNode(value as HeadingTagType),
+      )
+    })
+  }
+  const Alignment = alignments[current.align as keyof typeof alignments] || AlignLeft
   return (
-
     <div
-      style={{
-
-        height: '56px',
-
-        background: '#f8fafc',
-
-        border:
-          '1px solid #e5e7eb',
-
-        borderRadius: '999px',
-
-        display: 'flex',
-
-        alignItems: 'center',
-
-        padding: '0 18px',
-
-        gap: '10px',
-
-        position: 'sticky',
-
-        top: '90px',
-
-        zIndex: 50
+      className="tools"
+      role="group"
+      aria-label="Text formatting"
+      onMouseDown={(e) => {
+        if ((e.target as Element).closest('button')) e.preventDefault()
       }}
     >
-
       <button
-
-        style={buttonStyle}
-
-        onClick={() => {
-
-          editor.dispatchCommand(
-            UNDO_COMMAND,
-            undefined
+        disabled={!undo}
+        title="Undo"
+        aria-label="Undo"
+        onClick={() => editor.dispatchCommand(UNDO_COMMAND, undefined)}
+      >
+        <Undo2 />
+      </button>
+      <button
+        disabled={!redo}
+        title="Redo"
+        aria-label="Redo"
+        onClick={() => editor.dispatchCommand(REDO_COMMAND, undefined)}
+      >
+        <Redo2 />
+      </button>
+      <hr />
+      <label className="select-control">
+        <select aria-label="Text style" value={current.style} onChange={(e) => style(e.target.value)}>
+          {Object.entries(styles).map(([key, name]) => (
+            <option key={key} value={key}>
+              {name}
+            </option>
+          ))}
+        </select>
+        <ChevronDown />
+      </label>
+      <hr />
+      <label className="select-control">
+        <select
+          aria-label="Font"
+          value={current.font}
+          onChange={(e) => {
+            const font = e.target.value
+            update((sel) => $patchStyleText(sel, { 'font-family': font || null }))
+          }}
+        >
+          <option value="">Default ({prefs.font})</option>
+          {fonts.map((name) => (
+            <option key={name}>{name}</option>
+          ))}
+        </select>
+        <ChevronDown />
+      </label>
+      <label className="select-control size">
+        <select
+          aria-label="Font size"
+          value={current.size}
+          onChange={(e) => {
+            const size = e.target.value
+            update((sel) => $patchStyleText(sel, { 'font-size': size || null }))
+          }}
+        >
+          <option value="">{{ h1: 32, h2: 24, h3: 20 }[current.style] || prefs.size}</option>
+          {[12, 14, 16, 18, 20, 24, 28, 32, 40, 48].map((n) => (
+            <option key={n} value={n + 'px'}>
+              {n} px
+            </option>
+          ))}
+        </select>
+        <ChevronDown />
+      </label>
+      <hr />
+      {formats.map(([format, Icon, label]) => (
+        <button
+          key={format}
+          title={label}
+          aria-label={label}
+          aria-pressed={current.marks.includes(format)}
+          onClick={() => update(() => editor.dispatchCommand(FORMAT_TEXT_COMMAND, format))}
+        >
+          <Icon />
+        </button>
+      ))}
+      <hr />
+      <label className="select-control align">
+        <Alignment />
+        <ChevronDown />
+        <select
+          aria-label="Alignment"
+          value={current.align}
+          onChange={(e) => {
+            const align = e.target.value as ElementFormatType
+            update(() => editor.dispatchCommand(FORMAT_ELEMENT_COMMAND, align))
+          }}
+        >
+          {Object.keys(alignments).map((key) => (
+            <option value={key} key={key}>
+              Align {key}
+            </option>
+          ))}
+        </select>
+      </label>
+      <button
+        title="Bulleted list"
+        aria-label="Bulleted list"
+        aria-pressed={current.list === 'bullet'}
+        onClick={() =>
+          update(() =>
+            editor.dispatchCommand(
+              current.list === 'bullet' ? REMOVE_LIST_COMMAND : INSERT_UNORDERED_LIST_COMMAND,
+              undefined,
+            ),
           )
-        }}
+        }
       >
-
-        <Undo2 size={18} />
-
+        <List />
       </button>
-
       <button
-
-        style={buttonStyle}
-
-        onClick={() => {
-
-          editor.dispatchCommand(
-            REDO_COMMAND,
-            undefined
+        title="Numbered list"
+        aria-label="Numbered list"
+        aria-pressed={current.list === 'number'}
+        onClick={() =>
+          update(() =>
+            editor.dispatchCommand(
+              current.list === 'number' ? REMOVE_LIST_COMMAND : INSERT_ORDERED_LIST_COMMAND,
+              undefined,
+            ),
           )
-        }}
+        }
       >
-
-        <Redo2 size={18} />
-
+        <ListOrdered />
       </button>
-
-      <div
-        style={{
-          width: '1px',
-          height: '28px',
-          background: '#d1d5db'
-        }}
-      />
-
-      <div
-        style={{
-
-          display: 'flex',
-
-          alignItems: 'center',
-
-          gap: '6px',
-
-          padding:
-            '8px 12px',
-
-          borderRadius: '6px',
-
-          cursor: 'pointer'
-        }}
-      >
-
-        Arial
-
-        <ChevronDown size={16} />
-
-      </div>
-
-      <div
-        style={{
-
-          display: 'flex',
-
-          alignItems: 'center',
-
-          gap: '6px',
-
-          padding:
-            '8px 12px',
-
-          borderRadius: '6px',
-
-          cursor: 'pointer'
-        }}
-      >
-
-        11
-
-        <ChevronDown size={16} />
-
-      </div>
-
-      <div
-        style={{
-          width: '1px',
-          height: '28px',
-          background: '#d1d5db'
-        }}
-      />
-
-      <button
-
-        style={buttonStyle}
-
-        onClick={() => {
-
-          editor.dispatchCommand(
-
-            FORMAT_TEXT_COMMAND,
-
-            'bold'
-          )
-        }}
-      >
-
-        <Bold size={18} />
-
-      </button>
-
-      <button
-
-        style={buttonStyle}
-
-        onClick={() => {
-
-          editor.dispatchCommand(
-
-            FORMAT_TEXT_COMMAND,
-
-            'italic'
-          )
-        }}
-      >
-
-        <Italic size={18} />
-
-      </button>
-
-      <button
-
-        style={buttonStyle}
-
-        onClick={() => {
-
-          editor.dispatchCommand(
-
-            FORMAT_TEXT_COMMAND,
-
-            'underline'
-          )
-        }}
-      >
-
-        <Underline size={18} />
-
-      </button>
-
-      <div
-        style={{
-          width: '1px',
-          height: '28px',
-          background: '#d1d5db'
-        }}
-      />
-
-      <button
-        style={buttonStyle}
-      >
-
-        <AlignLeft size={18} />
-
-      </button>
-
-      <button
-
-        style={buttonStyle}
-
-        onClick={() => {
-
-          editor.dispatchCommand(
-
-            INSERT_UNORDERED_LIST_COMMAND,
-
-            undefined
-          )
-        }}
-      >
-
-        <List size={18} />
-
-      </button>
-
-      <button
-
-        style={buttonStyle}
-
-        onClick={() => {
-
-          editor.dispatchCommand(
-
-            INSERT_ORDERED_LIST_COMMAND,
-
-            undefined
-          )
-        }}
-      >
-
-        <ListOrdered size={18} />
-
-      </button>
-
     </div>
   )
 }
-
-export default Toolbar

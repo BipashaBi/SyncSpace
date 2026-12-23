@@ -1,0 +1,83 @@
+name: syncspace-vps
+services:
+  mongo:
+    image: mongo:7
+    restart: unless-stopped
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: syncspace_admin
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD:?Run bash setup.sh first}
+      MONGO_INITDB_DATABASE: syncspace
+      SYNCSPACE_APP_PASSWORD: ${MONGO_APP_PASSWORD:?Run bash setup.sh first}
+    volumes:
+      - mongo-data:/data/db
+      - ./mongo-init.js:/docker-entrypoint-initdb.d/init.js:ro
+    networks: [storage]
+    healthcheck:
+      test:
+        - CMD
+        - mongosh
+        - --quiet
+        - --eval
+        - >-
+          const app = db.getSiblingDB('syncspace');
+          app.auth('syncspace_app', process.env.SYNCSPACE_APP_PASSWORD);
+          if (!app.runCommand({find:'accounts',limit:1,projection:{_id:1}}).ok) quit(1);
+      start_period: 30s
+      interval: 15s
+      timeout: 10s
+      retries: 8
+
+  backend:
+    build: ../backend
+    restart: unless-stopped
+    environment:
+      MONGO_URI: mongodb://syncspace_app:${MONGO_APP_PASSWORD:?Missing password}@mongo:27017/syncspace?authSource=syncspace
+      APP_ORIGINS: https://${DOMAIN:?Run bash setup.sh first}
+      SECURE_COOKIE: "true"
+      SMTP_ADDR: ${SMTP_ADDR:-}
+      SMTP_FROM: ${SMTP_FROM:-}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      GOOGLE_REDIRECT_URL: https://${DOMAIN}/api/auth/google/callback
+    depends_on:
+      mongo:
+        condition: service_healthy
+    networks: [storage, web]
+
+  frontend:
+    build: ../frontend
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_started
+        restart: true
+    volumes:
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    networks: [web]
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment:
+      DOMAIN: ${DOMAIN:?Run bash setup.sh first}
+    depends_on: [frontend]
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    networks: [web]
+
+networks:
+  web:
+  storage:
+    internal: true
+
+volumes:
+  mongo-data:
+  caddy-data:
+  caddy-config:

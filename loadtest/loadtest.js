@@ -1,99 +1,164 @@
-// SyncSpace WebSocket load test
-// Opens N concurrent clients in one room, sends timestamped pings from each,
-// and measures how long broadcasts take to reach the OTHER clients (sync latency).
-//
-// Configure via env vars (all optional):
-//   WS_URL          base ws endpoint        (default ws://localhost:8080/ws)
-//   ROOM            room id to join         (default loadtest-<timestamp>)
-//   NUM_CLIENTS     concurrent connections  (default 20)
-//   ROUNDS          total messages to send  (default 50)
-//   SEND_INTERVAL   ms between sends         (default 200)
-//
-// Run:  node loadtest.js
+import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
+import { once } from 'node:events'
+import { setTimeout as sleep } from 'node:timers/promises'
+import WebSocket from 'ws'
+import * as Y from 'yjs'
 
-const WebSocket = require('ws');
-
-const WS_URL        = process.env.WS_URL || 'ws://localhost:8080/ws';
-const ROOM          = process.env.ROOM || 'loadtest-' + Date.now();
-const NUM_CLIENTS   = parseInt(process.env.NUM_CLIENTS || '20', 10);
-const ROUNDS        = parseInt(process.env.ROUNDS || '50', 10);
-const SEND_INTERVAL = parseInt(process.env.SEND_INTERVAL || '200', 10);
-
-const url = `${WS_URL}?room=${ROOM}`;
-const clients = [];
-const latencies = [];
-let connected = 0;
-let received = 0;
-
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-
-function connectAll() {
-  return Promise.all(
-    Array.from({ length: NUM_CLIENTS }, (_, i) =>
-      new Promise((resolve) => {
-        const ws = new WebSocket(url);
-        ws.clientId = i;
-        ws.on('open', () => { connected++; resolve(ws); });
-        ws.on('message', (data) => {
-          let msg;
-          try { msg = JSON.parse(data.toString()); } catch { return; }
-          if (msg && msg.__loadtest && msg.sender !== ws.clientId) {
-            latencies.push(Date.now() - msg.sentAt);
-            received++;
-          }
-        });
-        ws.on('error', () => resolve(null));
-        clients.push(ws);
-      })
-    )
-  );
+const base = process.env.BASE_URL || 'http://127.0.0.1:3000'
+const n = Number(process.env.NUM_CLIENTS ?? 12)
+assert(Number.isInteger(n) && n >= 2 && n <= 30)
+const sockets = []
+const timeout = AbortSignal.timeout(60000)
+async function call(cookie, path, { method = 'GET', data, status = 200, origin = base } = {}) {
+  const response = await fetch(base + '/api' + path, {
+    method,
+    signal: timeout,
+    headers: { Cookie: cookie, Origin: origin, 'Content-Type': 'application/json' },
+    body: JSON.stringify(data),
+  })
+  assert.equal(response.status, status, method + ' ' + path + ' returned ' + response.status)
+  return response
 }
-
-function pct(arr, p) {
-  if (!arr.length) return NaN;
-  return arr[Math.min(arr.length - 1, Math.floor((p / 100) * arr.length))];
+async function register() {
+  const username = 'check_' + randomUUID().slice(0, 10)
+  const res = await call('', '/register', { method: 'POST', data: { username, password: randomUUID() } })
+  const cookie = res.headers.get('Set-Cookie')
+  assert.match(cookie, /HttpOnly/i)
+  return { username, cookie: cookie.split(';')[0] }
 }
-
-async function run() {
-  console.log(`Connecting ${NUM_CLIENTS} clients to ${url} ...`);
-  await connectAll();
-  await sleep(1000); // let connections settle
-  console.log(`Connected: ${connected}/${NUM_CLIENTS}`);
-  if (connected === 0) {
-    console.log('No clients connected. Check WS_URL and that your backend is running.');
-    process.exit(1);
-  }
-
-  console.log(`Sending ${ROUNDS} messages, measuring broadcast latency...`);
-  for (let r = 0; r < ROUNDS; r++) {
-    const sender = clients[r % clients.length];
-    if (sender && sender.readyState === WebSocket.OPEN) {
-      sender.send(JSON.stringify({
-        __loadtest: true, sender: sender.clientId, seq: r, sentAt: Date.now(),
-      }));
-    }
-    await sleep(SEND_INTERVAL);
-  }
-  await sleep(1000); // drain in-flight broadcasts
-  clients.forEach((ws) => { try { ws.close(); } catch {} });
-
-  latencies.sort((a, b) => a - b);
-  const n = latencies.length;
-  const avg = n ? (latencies.reduce((a, b) => a + b, 0) / n).toFixed(1) : 'n/a';
-
-  console.log('\n===== RESULTS =====');
-  console.log(`Concurrent clients connected: ${connected}`);
-  console.log(`Broadcast messages received:  ${received}`);
-  if (n) {
-    console.log(`Latency (ms): avg ${avg} | p50 ${pct(latencies, 50)} | p95 ${pct(latencies, 95)} | max ${latencies[n - 1]}`);
-    console.log(latencies[n - 1] < 1000
-      ? '✓ All broadcasts under 1s — sub-second sync latency confirmed.'
-      : '✗ Some broadcasts exceeded 1s.');
-  } else {
-    console.log('No tagged broadcasts received — your server may not relay this JSON format.');
-    console.log('The concurrency test still passed (clients connected). See notes to adjust the payload.');
-  }
-  process.exit(0);
+function dial(cookie, id, origin = base) {
+  const ws = new WebSocket(base.replace(/^http/, 'ws') + '/api/ws?room=' + id, {
+    headers: { Cookie: cookie, Origin: origin },
+  })
+  sockets.push(ws)
+  return ws
 }
+async function denied(cookie, id, expected, origin) {
+  const ws = dial(cookie, id, origin)
+  await new Promise((resolve, reject) => {
+    ws.once('open', () => reject(Error('unexpected WebSocket upgrade')))
+    ws.once('error', reject)
+    ws.once('unexpected-response', (_, r) => {
+      r.resume()
+      if (r.statusCode === expected) resolve()
+      else reject(Error('HTTP ' + r.statusCode))
+    })
+    timeout.addEventListener('abort', () => reject(Error('upgrade timeout')), { once: true })
+  })
+}
+async function join(cookie, id) {
+  const socket = dial(cookie, id)
+  const doc = new Y.Doc()
+  const root = doc.get('root', Y.XmlText)
+  const peer = { doc, root, socket, acks: 0, rejected: 0 }
+  socket.on('message', (data) => {
+    const msg = JSON.parse(data.toString())
+    if (['state', 'update'].includes(msg.type)) Y.applyUpdate(doc, Buffer.from(msg.data, 'base64'))
+    if (msg.type === 'ack') peer.acks++
+    if (msg.type === 'rejected') peer.rejected++
+  })
+  await once(socket, 'message', { signal: timeout })
+  return peer
+}
+function send(peer, fn) {
+  const clock = Y.encodeStateVector(peer.doc)
+  fn(peer.root.toDelta()[0].insert)
+  const data = Buffer.from(Y.encodeStateAsUpdate(peer.doc, clock)).toString('base64')
+  peer.socket.send(JSON.stringify({ type: 'update', data }))
+}
+function text(peer) {
+  return peer.root
+    .toDelta()[0]
+    .insert.toDelta()
+    .map((s) => (typeof s.insert === 'string' ? s.insert : ''))
+    .join('')
+}
+async function until(predicate) {
+  while (!predicate()) {
+    timeout.throwIfAborted()
+    await sleep(25)
+  }
+}
+try {
+  const owner = await register(),
+    guest = await register()
+  const { roomId: id } = await (
+    await call(owner.cookie, '/documents', {
+      method: 'POST',
+      status: 201,
+      data: { blocks: [{ text: 'seed' }] },
+    })
+  ).json()
+  const path = '/documents/' + id
+  await call('', path, { status: 401 })
+  await call(guest.cookie, path, { status: 404 })
+  assert.deepEqual(await (await call(guest.cookie, '/documents')).json(), [])
+  await denied('', id, 401)
+  await denied(guest.cookie, id, 404)
+  await denied(owner.cookie, id, 403, 'https://other.invalid')
+  const grant = (role) =>
+    call(owner.cookie, path + '/access', { method: 'PUT', data: { username: guest.username, role } })
+  await grant('viewer')
+  await call(guest.cookie, path + '/access', {
+    method: 'PUT',
+    status: 403,
+    data: { username: 'other', role: 'editor' },
+  })
+  const viewer = await join(guest.cookie, id)
+  const closed = once(viewer.socket, 'close', { signal: timeout })
+  send(viewer, (p) => p.insert(1, 'forbidden'))
+  await closed
+  assert.equal((await (await call(owner.cookie, path)).json()).document.revision, 0)
+  await grant('editor')
+  const removed = await join(guest.cookie, id)
+  const revoked = once(removed.socket, 'close', { signal: timeout })
+  await grant('remove')
+  await revoked
+  await denied(guest.cookie, id, 404)
+  console.log(
+    'PASS private list, API, handshake, origin, viewer write, owner-only ACL and live revocation',
+  )
 
-run();
+  const peers = await Promise.all(Array.from({ length: n }, () => join(owner.cookie, id)))
+  const tokens = peers.map((_, i) => '[' + i + ']')
+  const start = performance.now()
+  for (const [i, p] of peers.entries()) send(p, (block) => block.insert(1, tokens[i]))
+  const expected = tokens.join('').length + 4
+  await until(() => peers.every((p) => p.acks === 1 && text(p).length === expected))
+  const reference = text(peers[0])
+  for (const peer of peers) {
+    assert.equal(text(peer), reference)
+    assert.ok(reference.endsWith('seed'))
+    for (const token of tokens) assert.equal(text(peer).split(token).length, 2)
+  }
+  const elapsed = Math.round(performance.now() - start)
+  const { document } = await (await call(owner.cookie, path)).json()
+  assert.ok(document.revision >= 1 && document.revision < n)
+  console.log(
+    'PASS',
+    n,
+    'concurrent sockets,',
+    document.revision,
+    'Mongo revision(s),',
+    elapsed,
+    'ms until replicated and acknowledged:',
+    reference,
+  )
+  for (const p of peers) p.socket.close()
+  await sleep(400)
+  const check = await join(owner.cookie, id)
+  assert.equal(text(check), reference)
+  send(check, (p) => p.setAttribute('__tag', 'script'))
+  await until(() => check.rejected === 1)
+  const last = await join(owner.cookie, id)
+  assert.equal(text(last), reference)
+  assert.equal(last.root.toDelta()[0].insert.getAttribute('__tag'), undefined)
+  const expired = once(last.socket, 'close', { signal: timeout })
+  await call(owner.cookie, '/logout', { method: 'POST', status: 204 })
+  await expired
+  await denied(owner.cookie, id, 401)
+  console.log('PASS reopen, invalid node rejection and session shutdown')
+} finally {
+  for (const s of sockets) if (s.readyState === WebSocket.OPEN) s.close()
+}

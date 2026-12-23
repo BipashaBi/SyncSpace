@@ -1,0 +1,7 @@
+{
+  "name": "syncspace-crdt",
+  "private": true,
+  "type": "module",
+  "scripts": { "test": "node --test" },
+  "dependencies": { "yjs": "13.6.30" }
+}

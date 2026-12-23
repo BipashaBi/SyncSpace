@@ -1,11 +1,29 @@
 {
   "name": "syncspace-loadtest",
   "private": true,
-  "description": "WebSocket concurrency and broadcast-latency test for the SyncSpace backend.",
+  "description": "SyncSpace permission and convergence checks",
   "scripts": {
-    "start": "node loadtest.js"
+    "start": "node loadtest.js",
+    "test": "node loadtest.js && node browser.mjs && node check-ui.mjs && node suite.mjs && node settings.mjs && node appearance.mjs && node caret.mjs && node editor-preferences.mjs && node options.mjs",
+    "browser": "node browser.mjs",
+    "ui": "node check-ui.mjs",
+    "settings": "node settings.mjs",
+    "appearance": "node appearance.mjs",
+    "caret": "node caret.mjs",
+    "lighthouse": "node lighthouse.mjs",
+    "accessibility": "node accessibility.mjs",
+    "options": "node options.mjs",
+    "editor-preferences": "node editor-preferences.mjs",
+    "suite": "node suite.mjs"
   },
   "dependencies": {
-    "ws": "^8.20.0"
+    "playwright": "1.58.2",
+    "ws": "^8.20.0",
+    "yjs": "13.6.30"
+  },
+  "type": "module",
+  "devDependencies": {
+    "axe-core": "4.14.1",
+    "lighthouse": "13.9.1"
   }
 }

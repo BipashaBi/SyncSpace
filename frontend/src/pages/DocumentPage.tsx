@@ -1,18 +1,17 @@
-import { useParams } from 'react-router-dom'
+import { useParams, useLocation } from 'react-router-dom'
+import { lazy } from 'react'
+import type { Kind } from '../documents'
 
-import Editor from '../components/Editor'
+const Editor = lazy(() => import('../components/Editor'))
+const Office = lazy(() => import('../components/Office'))
 
-
-function DocumentPage() {
-
-  const { id } = useParams()
-
-  return (
-
-      <Editor roomId={id || 'default'} />
-
-    
+export default function DocumentPage({ kind }: { kind: Kind }) {
+  const { id = '' } = useParams()
+  const { hash } = useLocation()
+  const key = kind + id + hash
+  return kind === 'document' ? (
+    <Editor key={key} roomId={id} />
+  ) : (
+    <Office key={key} roomId={id} kind={kind} />
   )
 }
-
-export default DocumentPage

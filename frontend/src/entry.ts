@@ -1,0 +1,129 @@
+import { request } from './api'
+import { guestMode, guestThemeKey } from './guestTheme'
+
+// Sign-in needs no React, editor, fonts or export libraries. Keep the HTML form
+// in place until we know which workspace (if any) belongs to this session.
+const page = document.querySelector<HTMLElement>('#signin')!
+const loading = document.querySelector<HTMLElement>('#loading')!
+const form = page.querySelector('form')!
+const submit = form.querySelector('button')!
+const switchAccount = page.querySelector<HTMLButtonElement>('.switch-account')!
+const theme = page.querySelector<HTMLButtonElement>('.theme-switch')!
+const google = page.querySelector<HTMLButtonElement>('.google')!
+const system = matchMedia('(prefers-color-scheme: dark)')
+let mode = guestMode()
+
+function applyTheme() {
+  const dark = mode === 'system' ? system.matches : mode === 'dark'
+  document.documentElement.dataset.theme = dark ? 'dark' : 'light'
+  theme.title = dark ? 'Switch to light mode' : 'Switch to dark mode'
+  theme.setAttribute('aria-label', theme.title)
+}
+
+function message(text: string) {
+  const error = form.querySelector<HTMLElement>('.error')!
+  error.hidden = !text
+  error.textContent = text
+}
+
+async function openWorkspace(username: string) {
+  system.removeEventListener('change', applyTheme)
+  page.hidden = true
+  loading.hidden = false
+  try {
+    const { mount } = await import('./main')
+    mount(username)
+  } catch {
+    loading.textContent = 'Unable to load SyncSpace. Check your connection and reload the page.'
+  }
+}
+
+function showLogin(googleEnabled: boolean) {
+  system.addEventListener('change', applyTheme)
+  theme.onclick = () => {
+    mode = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'
+    applyTheme()
+    try {
+      localStorage.setItem(guestThemeKey, mode)
+    } catch {
+      // The browser can block optional local preferences.
+    }
+  }
+  document.getElementById('oauth')!.hidden = !googleEnabled
+  google.onclick = () => {
+    location.assign('/api/auth/google/start?next=' + encodeURIComponent(location.pathname))
+  }
+  if (new URLSearchParams(location.search).get('signin') === 'failed') {
+    message('Google sign-in was cancelled or failed. Try again.')
+  }
+  let register = false
+  switchAccount.onclick = () => {
+    register = !register
+    message('')
+    page.querySelector('h1')!.textContent = register
+      ? 'Create your account'
+      : 'Sign in to SyncSpace'
+    const password = form.querySelector<HTMLInputElement>('[name=password]')!
+    password.autocomplete = register ? 'new-password' : 'current-password'
+    document.getElementById('password-help')!.hidden = !register
+    password.value = ''
+    submit.querySelector('span')!.textContent = register ? 'Create account' : 'Sign in'
+    switchAccount.textContent = register
+      ? 'Already registered? Sign in'
+      : 'New here? Create an account'
+    form.querySelector('input')!.focus()
+  }
+  form.onsubmit = async (event) => {
+    event.preventDefault()
+    if (submit.disabled) return
+    submit.disabled = switchAccount.disabled = google.disabled = true
+    message('')
+    try {
+      const name = await request(register ? '/register' : '/login', {
+        method: 'POST',
+        body: JSON.stringify(Object.fromEntries(new FormData(form))),
+      })
+      form.reset()
+      await openWorkspace(name)
+    } catch (err) {
+      message(
+        err instanceof Error && !(err instanceof TypeError || err instanceof SyntaxError)
+          ? err.message
+          : 'Could not reach SyncSpace. Check your connection and try again.',
+      )
+      submit.disabled = switchAccount.disabled = google.disabled = false
+    }
+  }
+  loading.hidden = true
+  page.hidden = false
+}
+
+async function start() {
+  applyTheme()
+  const preview =
+    /^\/(docs|slides|sheets)\//.test(location.pathname) &&
+    new URLSearchParams(location.hash.slice(1)).get('view')
+  // Use the preloaded response on every route, including public file links.
+  // Read-only links open independently of the visitor's account.
+  const status = fetch('/api/session', { signal: AbortSignal.timeout(10000) })
+  if (preview) {
+    void status.catch(() => {})
+    return openWorkspace('')
+  }
+  const timer = window.setTimeout(() => {
+    loading.hidden = false
+  }, 700)
+  try {
+    const res = await status
+    if (!res.ok) throw Error()
+    const session = await res.json()
+    if (session.username) return openWorkspace(session.username)
+    showLogin(session.google)
+  } catch {
+    showLogin(false)
+    message('Unable to check your session. Check your connection and reload, or sign in again.')
+  } finally {
+    clearTimeout(timer)
+  }
+}
+void start()
