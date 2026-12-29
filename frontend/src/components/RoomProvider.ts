@@ -6,7 +6,9 @@ import { api, socketURL, request, previewToken, type Kind } from '../documents'
 
 export type Cursor = { id: string; name: string; color: string; offset: number; time: number }
 export type Role = 'owner' | 'editor' | 'viewer'
+export type Attachment = { id: string; name: string; bytes: number }
 type View = {
+  attachments: Attachment[]
   status: 'loading' | 'unavailable' | 'saving' | 'saved' | 'offline' | 'failed'
   role: Role
   online: number
@@ -34,7 +36,8 @@ function bytes(s: string) {
 }
 function base64(data: Uint8Array) {
   let s = ''
-  for (let i = 0; i < data.length; i += 8192) s += String.fromCharCode(...data.subarray(i, i + 8192))
+  for (let i = 0; i < data.length; i += 8192)
+    s += String.fromCharCode(...data.subarray(i, i + 8192))
   return btoa(s)
 }
 
@@ -69,6 +72,7 @@ export class RoomProvider extends ObservableV2<Events> implements Provider {
   readonly awareness = new Selection()
   readonly kind: Kind
   readonly preview = previewToken()
+  readonly editToken = new URLSearchParams(location.hash.slice(1)).get('edit') || ''
   private title = this.doc.getText('title')
   private key: string
   private url: string
@@ -88,6 +92,7 @@ export class RoomProvider extends ObservableV2<Events> implements Provider {
   private durable = true
   private writes = Promise.resolve()
   private view: View = {
+    attachments: [],
     status: 'loading',
     online: 0,
     title: '',
@@ -114,6 +119,7 @@ export class RoomProvider extends ObservableV2<Events> implements Provider {
       this.record(data)
     })
     if (kind !== 'document') this.doc.on('afterTransaction', () => this.publish({}))
+    else this.doc.getMap('titleFormat').observe(() => this.publish({}))
     this.title.observe(() => this.publish({ title: this.title.toString() }))
   }
 
@@ -267,7 +273,12 @@ export class RoomProvider extends ObservableV2<Events> implements Provider {
           if ((data.kind || 'document') !== this.kind) throw Error()
           Y.applyUpdate(this.doc, bytes(data.data), remote)
           this.initialized = true
-          this.publish({ status: 'saved', title: this.title.toString(), role: 'viewer' })
+          this.publish({
+            status: 'saved',
+            title: this.title.toString(),
+            role: 'viewer',
+            attachments: data.attachments ?? [],
+          })
           this.emit('sync', [true])
         } catch {
           if (run === this.run)
@@ -282,15 +293,27 @@ export class RoomProvider extends ObservableV2<Events> implements Provider {
   }
   private async join(run: number) {
     if (this.preview || this.stopped || this.blocked || run !== this.run) return
+    if (this.editToken && !/^[a-f0-9]{64}$/.test(this.editToken)) {
+      this.fail('This editor link is invalid.', true)
+      return
+    }
     try {
-      const res = await fetch(api + '/documents/' + this.url, { signal: AbortSignal.timeout(10000) })
+      const res = await fetch(api + '/documents/' + this.url, {
+        signal: AbortSignal.timeout(10000),
+        headers: this.editToken ? { 'X-SyncSpace-Edit': this.editToken } : {},
+      })
       if (this.stopped || run !== this.run) return
       if (res.status === 401) {
         this.fail('Session expired. Reload to sign in.', true)
         return
       }
       if ([403, 404].includes(res.status)) {
-        this.fail('This document is private. Ask its owner for access.', true)
+        this.fail(
+          this.editToken
+            ? 'This editor link is invalid, expired or revoked. Ask the owner for a new link.'
+            : 'This document is private. Ask its owner for access.',
+          true,
+        )
         return
       }
       if (!res.ok) throw Error()
@@ -298,7 +321,11 @@ export class RoomProvider extends ObservableV2<Events> implements Provider {
       if (run === this.run) this.reconnect(run)
       return
     }
-    const socket = new WebSocket(socketURL + '/ws?room=' + this.url)
+    // Do not put the editor token in a request URL or an access log.
+    const socket = new WebSocket(
+      socketURL + '/ws?room=' + this.url,
+      this.editToken ? ['syncspace', 'edit.' + this.editToken] : [],
+    )
     this.socket = socket
     socket.onmessage = (e) => {
       if (this.stopped || socket !== this.socket || this.blocked) return
@@ -327,7 +354,11 @@ export class RoomProvider extends ObservableV2<Events> implements Provider {
             this.initialized = true
             this.attempts = 0
             this.open = true
-            this.publish({ role: msg.role, title: this.title.toString() })
+            this.publish({
+              role: msg.role,
+              title: this.title.toString(),
+              attachments: msg.attachments ?? [],
+            })
             if (msg.role === 'viewer' && this.queue.length) {
               this.fail('Editing access was removed. Pending changes remain on this device.')
               return
@@ -338,6 +369,9 @@ export class RoomProvider extends ObservableV2<Events> implements Provider {
             this.flush()
             break
           }
+          case 'attachments':
+            this.publish({ attachments: msg.attachments ?? [] })
+            break
           case 'users':
             this.publish({
               online: msg.count,

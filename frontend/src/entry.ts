@@ -52,10 +52,22 @@ function showLogin(googleEnabled: boolean) {
   }
   document.getElementById('oauth')!.hidden = !googleEnabled
   google.onclick = () => {
+    // Keep the capability in this tab while Google redirects through the callback.
+    if (/^#edit=[a-f0-9]{64}$/.test(location.hash)) {
+      try {
+        sessionStorage.setItem('syncspace:edit:' + location.pathname, location.hash)
+      } catch {
+        message('Sign in with a password or reopen the editor link after Google sign-in.')
+        return
+      }
+    }
     location.assign('/api/auth/google/start?next=' + encodeURIComponent(location.pathname))
   }
   if (new URLSearchParams(location.search).get('signin') === 'failed') {
     message('Google sign-in was cancelled or failed. Try again.')
+  }
+  if (location.hash.startsWith('#edit=')) {
+    page.querySelector('p')!.textContent = 'Sign in or create an account to edit this shared file.'
   }
   let register = false
   switchAccount.onclick = () => {
@@ -102,6 +114,15 @@ function showLogin(googleEnabled: boolean) {
 
 async function start() {
   applyTheme()
+  const key = 'syncspace:edit:' + location.pathname
+  try {
+    const pending = sessionStorage.getItem(key)
+    sessionStorage.removeItem(key)
+    if (!location.hash && pending && /^#edit=[a-f0-9]{64}$/.test(pending))
+      history.replaceState(null, '', location.pathname + location.search + pending)
+  } catch {
+    // Password sign-in also works without session storage.
+  }
   const preview =
     /^\/(docs|slides|sheets)\//.test(location.pathname) &&
     new URLSearchParams(location.hash.slice(1)).get('view')

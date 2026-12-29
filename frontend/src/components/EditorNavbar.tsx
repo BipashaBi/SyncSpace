@@ -1,14 +1,13 @@
-import { useWorkspaceOptions, expiryOptions } from '../workspaceOptions'
+import { PrivateLink, ShareLinks, type Links } from './ShareLinks'
+import { useWorkspaceOptions } from '../workspaceOptions'
 import { useEditorPreferences } from '../editorPreferences'
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
-  Check,
   ChevronRight,
   Cloud,
   CloudCheck,
   CloudOff,
-  Copy,
   Link2,
   LoaderCircle,
   Printer,
@@ -24,11 +23,9 @@ import Brand from './Brand'
 export default function EditorNavbar({ doc }: { doc: FileSession }) {
   const { prefs } = useEditorPreferences()
   const { prefs: options, status: optionsStatus } = useWorkspaceOptions()
-  const [days, setDays] = useState(0)
-  const [expires, setExpires] = useState<string | null>(null)
+  const [links, setLinks] = useState<Links | null>(null)
   const navigate = useNavigate()
   const dialog = useRef<HTMLDialogElement>(null)
-  const field = useRef<HTMLInputElement>(null)
   const [people, setPeople] = useState<Record<string, string>>({})
   const [problem, setProblem] = useState('')
   const [person, setPerson] = useState('')
@@ -48,46 +45,54 @@ export default function EditorNavbar({ doc }: { doc: FileSession }) {
       setProblem(error instanceof Error ? error.message : 'Could not change access')
     }
   }
-  const [copy, setCopy] = useState('Copy link')
-  const [link, setLink] = useState('')
-  const [publishing, setPublishing] = useState(false)
   const [exporting, setExporting] = useState(false)
-  const [mode, setMode] = useState<'invite' | 'public'>('invite')
-  const url =
-    location.origin + location.pathname + (mode === 'public' && link ? '#view=' + link : '')
   const filename = doc.title || 'Untitled ' + doc.kind
   const format = { document: 'PDF', spreadsheet: 'Excel', presentation: 'PowerPoint' }[doc.kind]
-  async function download() {
+  const loading = doc.status === 'loading' || doc.status === 'unavailable'
+  async function download(print = false) {
+    if (loading || exporting) return
+    // Reserve the tab during the click or key event, before loading PDF fonts.
+    // If pop-ups are blocked, download the same document for printing.
+    const preview = print ? window.open('', '_blank') : null
     setExporting(true)
     try {
+      if (preview) {
+        preview.opener = null
+        preview.document.title = filename
+        preview.document.body.textContent = 'Preparing your PDF…'
+      }
       const { downloadFile } = await import('../export')
-      await downloadFile(doc, filename.replace(/[<>:"/\\|?*]/g, '_').slice(0, 120), prefs.pageSize)
+      await downloadFile(
+        doc,
+        filename.replace(/[<>:"/\\|?*]/g, '_').slice(0, 120),
+        prefs.pageSize,
+        preview,
+      )
     } catch (e) {
+      preview?.close()
       console.error(e)
       window.alert('Could not download this file. Please retry when connected.')
     } finally {
       setExporting(false)
     }
   }
-  async function changeLink(enabled: boolean) {
-    setProblem('')
-    setPublishing(true)
-    try {
-      const token = await request(endpoint + '/link', {
-        method: 'PUT',
-        body: JSON.stringify({ enabled, days }),
-      })
-      setLink(token)
-      setExpires(enabled && days ? new Date(Date.now() + days * 86400000).toISOString() : null)
-      setMode(token ? 'public' : 'invite')
-      setCopy('Copy link')
-    } catch {
-      setProblem('Could not change link access. Please try again.')
-    } finally {
-      setPublishing(false)
+  useEffect(() => {
+    if (doc.kind !== 'document') return
+    function printShortcut(event: KeyboardEvent) {
+      if (
+        !(event.ctrlKey || event.metaKey) ||
+        event.shiftKey ||
+        event.altKey ||
+        event.key.toLowerCase() !== 'p' ||
+        event.defaultPrevented
+      )
+        return
+      event.preventDefault()
+      if (!event.repeat) void download(true)
     }
-  }
-  const loading = doc.status === 'loading' || doc.status === 'unavailable'
+    window.addEventListener('keydown', printShortcut, true)
+    return () => window.removeEventListener('keydown', printShortcut, true)
+  })
   const text = {
     saved: 'Saved',
     saving: 'Saving…',
@@ -109,15 +114,6 @@ export default function EditorNavbar({ doc }: { doc: FileSession }) {
   async function leave() {
     if (loading || (await doc.save()) || window.confirm('Edits are not synced. Leave this page?'))
       navigate('/')
-  }
-  async function copyLink() {
-    try {
-      await navigator.clipboard.writeText(url)
-      setCopy('Copied')
-    } catch {
-      field.current?.select()
-      setCopy('Copy manually')
-    }
   }
   return (
     <header className="topbar">
@@ -161,7 +157,7 @@ export default function EditorNavbar({ doc }: { doc: FileSession }) {
         className="tool download"
         title={'Download ' + format}
         aria-label={'Download ' + format}
-        onClick={download}
+        onClick={() => download()}
         disabled={loading || exporting}
       >
         {exporting ? <LoaderCircle size={17} /> : <Download size={17} />}
@@ -172,14 +168,16 @@ export default function EditorNavbar({ doc }: { doc: FileSession }) {
           className="tool print"
           title="Print or save as PDF"
           aria-label="Print or save as PDF"
-          onClick={() => window.print()}
-          disabled={loading}
+          onClick={() => download(true)}
+          disabled={loading || exporting}
         >
           <Printer size={18} />
         </button>
       )}
       {doc.preview ? (
         <span className="readonly">View only</span>
+      ) : doc.provider.editToken ? (
+        <span className="readonly">Editor link</span>
       ) : (
         <>
           <button
@@ -198,25 +196,22 @@ export default function EditorNavbar({ doc }: { doc: FileSession }) {
                   const meta = await request(endpoint)
                   setPeople(meta.access || {})
                   setRole(options.role)
-                  setDays(options.days)
-                  setExpires(meta.expires || null)
-                  setLink(meta.link || '')
-                  setMode('invite')
+                  setLinks(meta)
                 } catch {
                   setPeople({})
-                  setLink('')
-                  setMode('invite')
+                  setLinks(null)
                   setProblem('Could not load access list.')
                 }
               }
-              setCopy('Copy link')
               dialog.current?.showModal()
             }}
           >
             <Link2 size={17} /> Share
           </button>
           <dialog
+            className="share-dialog"
             ref={dialog}
+            onClose={() => setLinks(null)}
             aria-labelledby="share-title"
             onClick={(e) => {
               if (e.target === dialog.current) dialog.current?.close()
@@ -283,62 +278,15 @@ export default function EditorNavbar({ doc }: { doc: FileSession }) {
                   )}
                 </>
               )}
-              {doc.role === 'owner' && (
-                <div className="link-controls">
-                  <label>
-                    <input
-                      type="checkbox"
-                      checked={!!link}
-                      disabled={publishing}
-                      onChange={(e) => changeLink(e.target.checked)}
-                    />{' '}
-                    Anyone with the link can view
-                  </label>
-                  {!link && (
-                    <label>
-                      Link expiration
-                      <select value={days} onChange={(e) => setDays(Number(e.target.value))}>
-                        {expiryOptions.map(([n, label]) => (
-                          <option value={n} key={n}>
-                            {label}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                  )}
-                  {link && expires && <p>Expires {new Date(expires).toLocaleString()}</p>}
-                  {link && (
-                    <>
-                      <p>
-                        No sign-in required for the view link. Viewers see the last saved version on
-                        refresh. Uncheck to revoke it.
-                      </p>
-                      <select
-                        aria-label="Link type"
-                        value={mode}
-                        onChange={(e) => {
-                          setMode(e.target.value === 'public' ? 'public' : 'invite')
-                          setCopy('Copy link')
-                        }}
-                      >
-                        <option value="invite">Private link for invited people</option>
-                        <option value="public">Anyone with the link · View only</option>
-                      </select>
-                    </>
-                  )}
-                </div>
+              {doc.role === 'owner' && links && (
+                <ShareLinks
+                  initial={links}
+                  days={options.days}
+                  endpoint={endpoint}
+                  username={doc.user.name}
+                />
               )}
-              <input
-                ref={field}
-                value={url}
-                readOnly
-                aria-label="File link"
-                onFocus={(e) => e.target.select()}
-              />
-              <button className="primary" onClick={copyLink}>
-                {copy === 'Copied' ? <Check size={17} /> : <Copy size={17} />}
-                {copy}
-              </button>
+              <PrivateLink />
             </div>
           </dialog>
         </>

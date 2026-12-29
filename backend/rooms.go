@@ -26,11 +26,12 @@ type room struct {
 	timer   *time.Timer
 }
 type peer struct {
-	user    *session
-	conn    *websocket.Conn
-	send    chan []byte
-	done    chan struct{}
-	pending []byte // one unacknowledged edit batch per socket, guarded by room.mu
+	editToken string
+	user      *session
+	conn      *websocket.Conn
+	send      chan []byte
+	done      chan struct{}
+	pending   []byte // one unacknowledged edit batch per socket, guarded by room.mu
 }
 type frame struct {
 	Type     string `json:"type"`
@@ -95,10 +96,15 @@ func (r *room) presence() {
 	}
 	r.fanout(map[string]any{"type": "users", "count": len(r.clients)}, nil)
 }
+func (r *room) canEdit(c *peer) bool {
+	role := r.doc.linkRole(c.user.Name, c.editToken)
+	return c.user.valid() && (role == "owner" || role == "editor")
+}
+
 func (r *room) receive(c *peer, f frame) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if !r.clients[c] || !c.user.valid() || !r.doc.editable(c.user.Name) {
+	if !r.clients[c] || !r.canEdit(c) {
 		return false
 	}
 	switch f.Type {
@@ -139,7 +145,7 @@ func (r *room) commit() {
 		if c.pending == nil {
 			continue
 		}
-		if c.user.valid() && r.doc.editable(c.user.Name) {
+		if r.canEdit(c) {
 			batch = append(batch, c)
 			j.Updates = append(j.Updates, c.pending)
 		}
@@ -209,27 +215,48 @@ func (c *peer) write() {
 	}
 }
 func (s *server) socket(w http.ResponseWriter, req *http.Request, u *session) {
-	r, release, err := s.acquire(req.Context(), req.URL.Query().Get("room"), u.Name)
+	// Keep the link out of URLs, proxy access logs and the negotiated
+	// protocol. Only the fixed "syncspace" protocol is echoed to the browser.
+	token := ""
+	if offered := websocket.Subprotocols(req); len(offered) != 0 {
+		if len(offered) != 2 || offered[0] != "syncspace" || len(offered[1]) != 69 || offered[1][:5] != "edit." {
+			fail(w, 400, "Invalid editor link")
+			return
+		}
+		token = offered[1][5:]
+	}
+	r, release, err := s.acquireWithLink(req.Context(), req.URL.Query().Get("room"), u.Name, token)
 	if err != nil {
 		roomError(w, err)
 		return
 	}
 	defer release()
-	upgrader := websocket.Upgrader{HandshakeTimeout: 5 * time.Second, CheckOrigin: func(req *http.Request) bool { return s.origins[req.Header.Get("Origin")] }}
+	upgrader := websocket.Upgrader{Subprotocols: []string{"syncspace"}, HandshakeTimeout: 5 * time.Second, CheckOrigin: func(req *http.Request) bool { return s.origins[req.Header.Get("Origin")] }}
 	conn, err := upgrader.Upgrade(w, req, nil)
 	if err != nil {
 		return
 	}
-	c := &peer{user: u, conn: conn, send: make(chan []byte, 64), done: make(chan struct{})}
+	c := &peer{user: u, editToken: token, conn: conn, send: make(chan []byte, 64), done: make(chan struct{})}
 	r.mu.Lock()
-	role := r.doc.role(u.Name)
+	role := r.doc.linkRole(u.Name, token)
 	if !u.valid() || role == "" || len(r.clients) >= 32 {
 		r.mu.Unlock()
 		conn.Close()
 		return
 	}
 	r.clients[c] = true
-	r.sendTo(c, map[string]any{"type": "state", "kind": r.doc.Kind, "role": role, "username": u.Name, "data": r.doc.State})
+	if token != "" && r.doc.EditExpires != nil {
+		expire := time.AfterFunc(time.Until(*r.doc.EditExpires), func() {
+			r.mu.Lock()
+			defer r.mu.Unlock()
+			if r.clients[c] {
+				r.drop(c)
+				r.presence()
+			}
+		})
+		defer expire.Stop()
+	}
+	r.sendTo(c, map[string]any{"type": "state", "kind": r.doc.Kind, "role": role, "username": u.Name, "data": r.doc.State, "attachments": r.doc.Attachments})
 	r.presence()
 	r.mu.Unlock()
 	defer func() {

@@ -123,19 +123,38 @@
   }
 }
 
-/* Use the dark typing surface only where the black caret is visible.
-   Light slides retain their own background, including in dark workspaces. */
+/* Keep paper and the spreadsheet grid white even in custom and dark themes.
+   The workspace controls and the insertion caret retain the user's theme. */
+.workspace .paper,
+.sample-paper,
+.grid-scroll {
+  color-scheme: light;
+  --panel: #fff;
+  --text: #182b3a;
+  --muted: #475b6b;
+  --subtle: #f2f7fb;
+  --brand: #006892;
+  --line: #d6e1e9;
+  --tint: #ccecff;
+  color: var(--text);
+  background: #fff;
+}
+.paper #doc-title:disabled {
+  opacity: 1;
+  -webkit-text-fill-color: currentColor;
+}
+:root[data-contrast='true'] :is(.paper, .sample-paper, .grid-scroll) {
+  --text: #000;
+  --muted: #111;
+  --line: #637580;
+}
 @media screen {
   :root[data-theme='dark'] :is(.search, .secret-input):focus-within,
-  :root[data-theme='dark'] :is(#doc-title, input, textarea):read-write:focus:not(.slide textarea),
-  :root[data-theme='dark'] .slide[data-palette='ocean'] textarea:focus,
-  :root[data-theme='dark'] .body:focus [data-typing] {
+  :root[data-theme='dark']
+    :is(input, textarea):read-write:focus:not(.slide textarea, .paper textarea, .grid-scroll input),
+  :root[data-theme='dark'] .slide[data-palette='ocean'] textarea:focus {
     background-color: var(--typing-surface);
     color: white;
-  }
-  :root[data-theme='dark'] .body:focus [data-typing] {
-    border-radius: 2px;
-    box-shadow: 0 0 0 3px var(--typing-surface);
   }
 }
 

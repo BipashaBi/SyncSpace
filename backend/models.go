@@ -21,18 +21,21 @@ type seed struct {
 }
 
 type document struct {
-	TrashedAt *time.Time        `bson:"trashedAt,omitempty" json:"-"`
-	Expires   *time.Time        `bson:"expires,omitempty" json:"-"`
-	Comments  []comment         `bson:"comments,omitempty" json:"-"`
-	Kind      string            `bson:"kind" json:"kind"`
-	Link      string            `bson:"link,omitempty" json:"-"`
-	ID        string            `bson:"_id" json:"roomId"`
-	Owner     string            `bson:"owner" json:"owner"`
-	Access    map[string]string `bson:"access" json:"-"`
-	Title     string            `bson:"title" json:"title"`
-	Revision  int64             `bson:"revision" json:"revision"`
-	UpdatedAt time.Time         `bson:"updatedAt" json:"updatedAt"`
-	State     []byte            `bson:"state" json:"-"`
+	Attachments []attachment      `bson:"attachments,omitempty" json:"-"`
+	TrashedAt   *time.Time        `bson:"trashedAt,omitempty" json:"-"`
+	Expires     *time.Time        `bson:"expires,omitempty" json:"-"`
+	Comments    []comment         `bson:"comments,omitempty" json:"-"`
+	Kind        string            `bson:"kind" json:"kind"`
+	EditLink    string            `bson:"editLink,omitempty" json:"-"`
+	EditExpires *time.Time        `bson:"editExpires,omitempty" json:"-"`
+	Link        string            `bson:"link,omitempty" json:"-"`
+	ID          string            `bson:"_id" json:"roomId"`
+	Owner       string            `bson:"owner" json:"owner"`
+	Access      map[string]string `bson:"access" json:"-"`
+	Title       string            `bson:"title" json:"title"`
+	Revision    int64             `bson:"revision" json:"revision"`
+	UpdatedAt   time.Time         `bson:"updatedAt" json:"updatedAt"`
+	State       []byte            `bson:"state" json:"-"`
 }
 
 func (d *document) role(name string) string {
@@ -77,7 +80,7 @@ func (s *server) create(w http.ResponseWriter, r *http.Request, u *session) {
 }
 func (s *server) list(w http.ResponseWriter, r *http.Request, u *session) {
 	filter := bson.M{"trashedAt": nil, "$or": bson.A{bson.M{"owner": u.Name}, bson.M{"access." + u.Name: bson.M{"$in": bson.A{"viewer", "editor"}}}}}
-	cur, err := s.docs.Find(r.Context(), filter, options.Find().SetProjection(bson.M{"state": 0, "comments": 0, "access": 0, "link": 0}).SetSort(bson.M{"updatedAt": -1}))
+	cur, err := s.docs.Find(r.Context(), filter, options.Find().SetProjection(bson.M{"state": 0, "attachments": 0, "comments": 0, "access": 0, "link": 0, "editLink": 0}).SetSort(bson.M{"updatedAt": -1}))
 	if err != nil {
 		fail(w, 503, "Storage unavailable")
 		return
@@ -92,9 +95,19 @@ func (s *server) list(w http.ResponseWriter, r *http.Request, u *session) {
 }
 func (s *server) describe(w http.ResponseWriter, r *http.Request, u *session) {
 	var d document
-	err := s.docs.FindOne(r.Context(), bson.M{"_id": r.PathValue("id")}, options.FindOne().SetProjection(bson.M{"state": 0, "comments": 0})).Decode(&d)
+	err := s.docs.FindOne(r.Context(), bson.M{"_id": r.PathValue("id")}, options.FindOne().SetProjection(bson.M{"state": 0, "attachments": 0, "comments": 0})).Decode(&d)
 	if err != nil && err != mongo.ErrNoDocuments {
 		fail(w, 503, "Storage unavailable")
+		return
+	}
+	// A fragment link confers access only on the request carrying it.
+	// Never return owner metadata, comments or other tokens to link clients.
+	if token := r.Header.Get("X-SyncSpace-Edit"); token != "" {
+		if err != nil || d.linkRole(u.Name, token) != "editor" {
+			fail(w, 404, "Editor link unavailable")
+			return
+		}
+		respond(w, 200, map[string]string{"role": "editor"})
 		return
 	}
 	if err != nil || d.role(u.Name) == "" {
@@ -109,6 +122,10 @@ func (s *server) describe(w http.ResponseWriter, r *http.Request, u *session) {
 		}
 		result["link"] = d.Link
 		result["expires"] = d.Expires
+		if d.EditExpires == nil || d.EditExpires.After(time.Now()) {
+			result["editLink"] = d.EditLink
+			result["editExpires"] = d.EditExpires
+		}
 	}
 	respond(w, 200, result)
 }
@@ -187,6 +204,10 @@ func roomError(w http.ResponseWriter, err error) {
 // A reference covers the upgrade window too, so the last departure cannot
 // unregister a room while another connection is still joining it.
 func (s *server) acquire(ctx context.Context, id, name string) (*room, func(), error) {
+	return s.acquireWithLink(ctx, id, name, "")
+}
+
+func (s *server) acquireWithLink(ctx context.Context, id, name, token string) (*room, func(), error) {
 	h := &s.hub
 	h.mu.Lock()
 	a := h.rooms[id]
@@ -208,13 +229,13 @@ func (s *server) acquire(ctx context.Context, id, name string) (*room, func(), e
 	defer a.mu.Unlock()
 	if a.doc.ID == "" {
 		var d document
-		if err := s.docs.FindOne(ctx, bson.M{"_id": id}).Decode(&d); err != nil {
+		if err := s.docs.FindOne(ctx, bson.M{"_id": id}, options.FindOne().SetProjection(bson.M{"attachments.data": 0})).Decode(&d); err != nil {
 			release()
 			return nil, nil, err
 		}
 		a.doc = d
 	}
-	if a.doc.role(name) == "" {
+	if a.doc.linkRole(name, token) == "" {
 		release()
 		return nil, nil, mongo.ErrNoDocuments
 	}

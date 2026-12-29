@@ -69,9 +69,14 @@ export function useEditorPreferences() {
   return usePreferenceStore(useContext(EditorPreferencesContext)!)
 }
 
-// Screen-only defaults keep authored styles, print and downloads independent.
+// Use the same physical inset for Ctrl+P and the PDF download.
+export function printMarginMM(size: EditorPreferences['pageSize']) {
+  return size === 'A5' ? 15 : 20
+}
+
 export function documentStyle(p: EditorPreferences) {
   return {
+    '--print-margin': printMarginMM(p.pageSize) + 'mm',
     '--paper-width': paperSizes[p.pageSize].width,
     '--paper-height': paperSizes[p.pageSize].height,
     '--writing-font': p.font,

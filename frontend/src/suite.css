@@ -20,7 +20,7 @@
   border-radius: 16px;
   min-height: 126px;
   padding: 23px;
-  font-size: 1.0rem;
+  font-size: 1rem;
   letter-spacing: -0.35px;
   font-weight: 630;
   background: var(--card);
@@ -634,5 +634,67 @@ dialog {
     width: 25%;
     max-height: 60%;
     overflow: hidden;
+  }
+}
+
+.share-dialog {
+  width: min(94vw, 512px);
+  overscroll-behavior: contain;
+}
+.share-body .link-controls {
+  gap: 9px;
+  padding: 16px 0;
+}
+.share-body .link-controls:last-child {
+  padding-bottom: 0;
+}
+.share-body .permission-row {
+  padding: 10px 14px 14px;
+  background: var(--subtle);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.share-body .link-heading,
+.share-body .share-copy {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.share-copy .primary {
+  padding: 0 13px;
+}
+.share-body .share-copy input {
+  flex: 1 1 110px;
+  min-width: 0;
+  margin: 0;
+  padding: 10px;
+  background: var(--panel);
+}
+.permission-row .share-copy {
+  margin: 10px 0 6px;
+}
+.share-body .link-heading .text-action {
+  color: var(--brand);
+  font-weight: 600;
+  min-height: 36px;
+}
+.share-body .link-heading .danger,
+.share-body .link-controls .error {
+  color: var(--alert);
+}
+.share-body .link-heading label {
+  font-size: 0.75rem;
+}
+@media (max-width: 480px) {
+  .share-dialog .share-body {
+    padding: 18px;
+  }
+  .share-body .invite {
+    flex-wrap: wrap;
+  }
+  .share-body .invite input {
+    flex-basis: 100%;
   }
 }
