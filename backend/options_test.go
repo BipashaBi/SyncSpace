@@ -83,12 +83,26 @@ func TestLinkExpiryAndStorage(t *testing.T) {
 	if strings.Contains(call(owner, "links", "", 200), token) {
 		t.Fatal("expired link listed")
 	}
+	call(other, "link", `{"enabled":true,"role":"editor"}`, 403)
+	call(owner, "link", `{"enabled":true,"role":"owner"}`, 400)
+	var created struct {
+		Token   string
+		Expires *time.Time
+	}
+	if err := json.Unmarshal([]byte(call(owner, "link", `{"enabled":true,"role":"editor"}`, 200)), &created); err != nil || len(created.Token) != 64 || token == created.Token || created.Expires == nil {
+		t.Fatal("missing independent editor link")
+	}
+	edit := created.Token
+	if !strings.Contains(call(owner, "links", "", 200), edit) || strings.Contains(call(other, "links", "", 200), edit) {
+		t.Fatal("editor link inventory must be private")
+	}
+	call(nil, "view", `{"token":"`+edit+`"}`, 404)
 	call(other, "trash", "", 404)
 	call(owner, "delete", "", 404)
 	call(owner, "trash", "", 204)
 	call(owner, "restore", "", 204)
 	var restored document
-	if err := s.docs.FindOne(ctx, bson.M{"_id": d.ID}).Decode(&restored); err != nil || restored.Link != "" || restored.TrashedAt != nil || restored.role("reader") != "" {
+	if err := s.docs.FindOne(ctx, bson.M{"_id": d.ID}).Decode(&restored); err != nil || restored.Link != "" || restored.EditLink != "" || restored.EditExpires != nil || restored.TrashedAt != nil || restored.role("reader") != "" {
 		t.Fatal("restore must be private")
 	}
 	call(owner, "trash", "", 204)

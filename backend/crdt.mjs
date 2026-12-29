@@ -39,7 +39,16 @@ function create(seed) {
   return doc
 }
 
-const blocks = new Set(['paragraph', 'heading', 'quote', 'list', 'listitem'])
+const blocks = new Set([
+  'paragraph',
+  'heading',
+  'quote',
+  'list',
+  'listitem',
+  'table',
+  'tablerow',
+  'tablecell',
+])
 function safeStyle(style) {
   return (
     typeof style === 'string' &&
@@ -49,7 +58,7 @@ function safeStyle(style) {
       .every(
         (part) =>
           !part.trim() ||
-          /^(font-family:\s*(Arial|Inter|Georgia|Verdana|monospace)|font-size:\s*(12|14|16|18|20|24|28|32|40|48)px)$/i.test(
+          /^(font-family:\s*(Arial|Inter|Georgia|Verdana|monospace)|font-size:\s*(12|14|16|18|20|24|28|32|40|48)px|color:\s*#[0-9a-f]{6})$/i.test(
             part.trim(),
           ),
       )
@@ -88,6 +97,33 @@ function properties(attrs, expected) {
       case '__checked':
         requireValid(val === undefined || typeof val === 'boolean')
         break
+      case '__rowStriping':
+        requireValid(type === 'table' && val === false)
+        break
+      case '__frozenColumnCount':
+      case '__frozenRowCount':
+        requireValid(type === 'table' && val === 0)
+        break
+      case '__colWidths':
+        requireValid(type === 'table' && val === undefined)
+        break
+      case '__height':
+        requireValid(type === 'tablerow' && val === undefined)
+        break
+      case '__width':
+      case '__verticalAlign':
+        requireValid(type === 'tablecell' && val === undefined)
+        break
+      case '__headerState':
+        requireValid(type === 'tablecell' && [0, 1, 2, 3].includes(val))
+        break
+      case '__backgroundColor':
+        requireValid(type === 'tablecell' && val === null)
+        break
+      case '__rowSpan':
+      case '__colSpan':
+        requireValid(type === 'tablecell' && val === 1)
+        break
       case '__format':
       case '__textFormat':
       case '__indent':
@@ -106,20 +142,27 @@ function properties(attrs, expected) {
 function checkTree(node, depth = 0) {
   requireValid(depth <= 32 && node instanceof Y.XmlText)
   const kind = properties(node.getAttributes(), depth ? 'block' : 'root')
+  const container = kind === 'table' || kind === 'tablerow' || kind === 'tablecell'
+  if (container) requireValid(node.length > 0)
+  if (kind === 'table') requireValid(node.length <= 128)
+  if (kind === 'tablerow') requireValid(node.length <= 32)
   for (const part of node.toDelta()) {
     requireValid(!part.attributes)
     const item = part.insert
     if (typeof item === 'string') {
-      requireValid(depth > 0)
+      requireValid(depth > 0 && !container)
       continue
     }
     if (item instanceof Y.Map) {
-      requireValid(depth > 0)
+      requireValid(depth > 0 && !container)
       properties(Object.fromEntries(item.entries()), 'leaf')
     } else {
       requireValid(item instanceof Y.XmlText)
       const child = item.getAttribute('__type')
       requireValid((kind === 'list') === (child === 'listitem'))
+      requireValid((kind === 'table') === (child === 'tablerow'))
+      requireValid((kind === 'tablerow') === (child === 'tablecell'))
+      if (child === 'table') requireValid(kind === 'root')
       checkTree(item, depth + 1)
     }
   }
@@ -132,7 +175,10 @@ function sharedDoc(kind) {
   else if (kind === 'spreadsheet') {
     doc.getMap('cells')
     doc.getMap('styles')
-  } else doc.get('root', Y.XmlText)
+  } else {
+    doc.get('root', Y.XmlText)
+    doc.getMap('titleFormat')
+  }
   return doc
 }
 function validate(doc, kind) {
@@ -168,7 +214,15 @@ function validate(doc, kind) {
         )
       }
   } else {
-    only('root')
+    only('root', 'titleFormat')
+    const format = doc.getMap('titleFormat')
+    for (const [key, value] of format) {
+      requireValid(
+        typeof value === 'string' &&
+          ((key === 'color' && /^#[0-9a-f]{6}$/i.test(value)) ||
+            (key === 'align' && ['left', 'right', 'center', 'justify'].includes(value))),
+      )
+    }
     const root = doc.get('root', Y.XmlText)
     requireValid(root.length > 0)
     checkTree(root)

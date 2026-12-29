@@ -15,7 +15,7 @@ export const settingPages = [
     'Choose how you work. Your preferences are private and leave shared content unchanged.',
   ],
   ['notifications', 'Notifications', 'Choose which updates you receive and review recent activity.'],
-  ['privacy', 'Privacy & Sharing', 'Manage invitations and public viewing links for your files.'],
+  ['privacy', 'Privacy & Sharing', 'Manage invitations and viewer and editor links for your files.'],
   ['storage', 'Storage', 'Review the space used by your files, uploads and trash.'],
   ['accessibility', 'Accessibility', 'Adjust visibility, motion and keyboard controls.'],
   ['help', 'Help & About', 'Find a guide, share feedback and learn about SyncSpace.'],

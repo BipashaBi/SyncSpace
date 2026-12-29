@@ -13,6 +13,7 @@ type Item = {
   bytes: number
   trashedAt?: string
   link?: string
+  role?: 'viewer' | 'editor'
   expires?: string
 }
 type Event = {
@@ -254,7 +255,7 @@ function Privacy({ info }: { info: Preferences }) {
         <div className="appearance-row">
           <div>
             <label htmlFor="expiry">Link expiration</label>
-            <p>Applies to newly created public view links.</p>
+            <p>Applies to new viewer and editor links.</p>
           </div>
           <select
             id="expiry"
@@ -271,8 +272,8 @@ function Privacy({ info }: { info: Preferences }) {
       </Panel>
       <Panel title="Active shared links">
         <p>
-          Anyone with a public link can view and download the saved file. Revoking a link keeps direct
-          invitations in place.
+          Viewer links allow public reading and downloads. Editor links require sign-in. Revoking
+          either link keeps direct invitations in place.
         </p>
         <div className="options-actions">
           <button
@@ -287,7 +288,7 @@ function Privacy({ info }: { info: Preferences }) {
           </button>
         </div>
         {state}
-        {data?.length === 0 && <p className="options-empty">You have no active public links.</p>}
+        {data?.length === 0 && <p className="options-empty">You have no active shared links.</p>}
         {manual && (
           <input
             readOnly
@@ -297,32 +298,45 @@ function Privacy({ info }: { info: Preferences }) {
           />
         )}
         {data?.map((f) => (
-          <div className="inventory-row" key={f.id}>
+          <div className="inventory-row" key={f.id + f.role}>
             <div>
               <Link to={fileURL(f.kind as Kind, f.id)}>{f.title || 'Untitled ' + f.kind}</Link>
-              <p>{f.expires ? 'Expires ' + date(f.expires) : 'No expiration'}</p>
+              <p>
+                {f.role === 'editor' ? 'Editor link' : 'Viewer link'} ·{' '}
+                {f.expires ? 'Expires ' + date(f.expires) : 'No expiration'}
+              </p>
             </div>
             <div className="file-actions">
               <button
                 className="secondary"
                 onClick={async () => {
-                  const url = location.origin + fileURL(f.kind as Kind, f.id) + '#view=' + f.link
+                  const url =
+                    location.origin +
+                    fileURL(f.kind as Kind, f.id) +
+                    (f.role === 'editor' ? '#edit=' : '#view=') +
+                    f.link
                   try {
                     await navigator.clipboard.writeText(url)
-                    setCopy(f.id)
+                    setCopy(f.link || '')
                     setManual('')
                   } catch {
                     setManual(url)
                   }
                 }}
               >
-                {copy === f.id ? 'Copied' : 'Copy link'}
+                {copy === f.link ? 'Copied' : 'Copy link'}
               </button>
               <button
                 className="text-action danger"
                 disabled={busy}
                 onClick={() => {
-                  if (confirm('Revoke this public link? Existing downloads will remain available.'))
+                  if (
+                    confirm(
+                      f.role === 'editor'
+                        ? 'Revoke the editor link and disconnect its editors?'
+                        : 'Revoke the viewer link? Existing downloads will remain available.',
+                    )
+                  )
                     void run(async () => {
                       await request('/documents/' + encodeURIComponent(f.id) + '/link', {
                         method: 'PUT',
@@ -330,7 +344,7 @@ function Privacy({ info }: { info: Preferences }) {
                           'Content-Type': 'application/json',
                           'X-SyncSpace-User': info.username,
                         },
-                        body: JSON.stringify({ enabled: false }),
+                        body: JSON.stringify({ enabled: false, role: f.role }),
                       })
                       setManual('')
                     })
@@ -566,7 +580,7 @@ function Help() {
           ],
           [
             'Invite collaborators',
-            'In Share, enter the other person’s username. Choose Can edit or Can view. A public link is read-only. Revoke it under Privacy & Sharing.',
+            'In Share, enter the other person’s username. Choose Can edit or Can view. Create a viewer link for public reading or an editor link for signed-in collaborators. Revoke links under Privacy & Sharing.',
           ],
           [
             'Comment and mention',
@@ -574,7 +588,7 @@ function Help() {
           ],
           [
             'Print and export',
-            'Choose the download button for a PDF, PowerPoint or Excel file. Set the document paper size under Editor Preferences.',
+            'Choose PDF to download a document. Ctrl+P or the printer button opens a clean PDF. Set paper size in Editor Preferences. If you print the webpage through the browser menu, turn off headers and footers.',
           ],
           [
             'Recover a file',

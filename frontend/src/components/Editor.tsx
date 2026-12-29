@@ -11,6 +11,10 @@ import { ContentEditable } from '@lexical/react/LexicalContentEditable'
 import { RichTextPlugin } from '@lexical/react/LexicalRichTextPlugin'
 import { LexicalErrorBoundary } from '@lexical/react/LexicalErrorBoundary'
 import { CollaborationPlugin } from '@lexical/react/LexicalCollaborationPlugin'
+import { TablePlugin } from '@lexical/react/LexicalTablePlugin'
+import { TableNode, TableRowNode, TableCellNode } from '@lexical/table'
+import Attachments from './Attachments'
+import '../documentTools.css'
 import { ListPlugin } from '@lexical/react/LexicalListPlugin'
 import { ListItemNode, ListNode } from '@lexical/list'
 import { $isHeadingNode, HeadingNode, QuoteNode } from '@lexical/rich-text'
@@ -19,14 +23,18 @@ import { FileText, ListTree, Maximize, Minimize, Minus, PanelLeft, Plus, X } fro
 
 import { useDocument, type Cursor } from './useDocument'
 import Toolbar from './Toolbar'
+import { titleStyle } from '../formatting'
 import EditorNavbar from './EditorNavbar'
 
 const config = {
   namespace: 'SyncSpace',
   editable: false,
   editorState: null,
-  nodes: [HeadingNode, QuoteNode, ListNode, ListItemNode],
+  nodes: [HeadingNode, QuoteNode, ListNode, ListItemNode, TableNode, TableRowNode, TableCellNode],
   theme: {
+    table: 'document-table',
+    tableScrollableWrapper: 'table-scroll',
+    tableCellSelected: 'selected-cell',
     text: {
       bold: 'bold',
       italic: 'italic',
@@ -123,6 +131,9 @@ function Workspace({ roomId }: { roomId: string }) {
   const [editor] = useLexicalComposerContext()
   const doc = useDocument(roomId)
   const provider = doc.provider
+  const titleFormat = provider.doc.getMap<string>('titleFormat')
+  const titleCSS = titleStyle(titleFormat)
+  const [titleActive, setTitleActive] = useState(false)
   const providerFactory = useCallback(
     (id: string, map: Map<string, Doc>) => {
       map.set(id, provider.doc)
@@ -229,7 +240,7 @@ function Workspace({ roomId }: { roomId: string }) {
   const focusLabel = focus ? 'Exit focus mode' : 'Focus mode'
   return (
     <div className={'workspace' + (focus ? ' focus' : '')}>
-      <style>{'@page { size: ' + paperSizes[prefs.pageSize].css + '; }'}</style>
+      <style>{'@page { size: ' + paperSizes[prefs.pageSize].css + '; margin: 0; }'}</style>
       <EditorNavbar doc={doc} />
       <div className="toolbar" role="region" aria-label="Document tools" inert={!available}>
         <button
@@ -245,9 +256,18 @@ function Workspace({ roomId }: { roomId: string }) {
           {doc.role === 'viewer' && available ? (
             <span className="readonly">View only</span>
           ) : (
-            <Toolbar />
+            <Toolbar
+              title={titleActive ? titleCSS : null}
+              onTitleFormat={(key, value) => {
+                if (!doc.editable) return
+                if (value) titleFormat.set(key, value)
+                else titleFormat.delete(key)
+                document.getElementById('doc-title')?.focus({ preventScroll: true })
+              }}
+            />
           )}
         </div>
+        <Attachments doc={doc} />
         <button
           className="tool"
           title={focusLabel}
@@ -334,10 +354,15 @@ function Workspace({ roomId }: { roomId: string }) {
             )
           }}
         >
-          <article className="paper" style={{ ...documentStyle(prefs), zoom: zoom / 100 }}>
+          <article
+            className="paper"
+            style={{ ...documentStyle(prefs), zoom: zoom / 100 }}
+            onFocusCapture={(e) => setTitleActive(e.target.id === 'doc-title')}
+          >
             <textarea
               rows={1}
               id="doc-title"
+              style={titleCSS}
               aria-label="Document title"
               title="Document title"
               spellCheck={prefs.spellcheck}
@@ -353,7 +378,11 @@ function Workspace({ roomId }: { roomId: string }) {
                 }
               }}
             />
-            <h1 className="print-title">{doc.title || 'Untitled document'}</h1>
+            {doc.title.trim() && (
+              <h1 className="print-title" style={titleCSS}>
+                {doc.title}
+              </h1>
+            )}
             <div className="writing">
               <RichTextPlugin
                 contentEditable={
@@ -373,6 +402,11 @@ function Workspace({ roomId }: { roomId: string }) {
                 providerFactory={providerFactory}
               />
               <ListPlugin />
+              <TablePlugin
+                hasCellMerge={false}
+                hasCellBackgroundColor={false}
+                hasHorizontalScroll
+              />
               {prefs.cursors && <RemoteCarets cursors={doc.cursors} />}
             </div>
           </article>
@@ -396,9 +430,7 @@ function Workspace({ roomId }: { roomId: string }) {
           </span>
         )}
         {prefs.readingTime && <span className="read-time">{Math.ceil(words / 220)} min read</span>}
-        <span className="typing">
-          {prefs.typing && doc.typing && doc.typing + ' is typing…'}
-        </span>
+        <span className="typing">{prefs.typing && doc.typing && doc.typing + ' is typing…'}</span>
         <div className="zoom">
           <button aria-label="Zoom out" disabled={zoom <= 70} onClick={() => setZoom(zoom - 10)}>
             <Minus size={15} />
@@ -410,7 +442,7 @@ function Workspace({ roomId }: { roomId: string }) {
             <Plus size={15} />
           </button>
         </div>
-        {!doc.preview && <Comments doc={doc} />}
+        {!doc.preview && !doc.provider.editToken && <Comments doc={doc} />}
         {!doc.preview && <EditorPreferencesButton kind={doc.kind} />}
       </footer>
     </div>

@@ -147,20 +147,6 @@
   width: 13px;
   pointer-events: none;
 }
-.select-control.align {
-  width: 46px;
-  padding-right: 15px;
-}
-.align select {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  opacity: 0;
-  padding: 0;
-}
-.align:focus-within {
-  outline: 2px solid var(--brand);
-}
 .canvas {
   position: relative;
   display: flex;
@@ -620,6 +606,31 @@ dialog::backdrop {
   }
 }
 @media print {
+  /* For the browser menu's Print command, repeat the content inset on
+     every sheet. The browser controls any optional headers and footers. */
+  .workspace .paper {
+    padding: var(--print-margin, 20mm);
+    box-decoration-break: clone;
+    -webkit-box-decoration-break: clone;
+    border-radius: 0;
+    margin: 0;
+  }
+  .workspace .canvas .scroll {
+    padding: 0;
+  }
+  .workspace .print-title {
+    break-after: avoid;
+    font-size: 25pt;
+  }
+  .workspace .body {
+    orphans: 2;
+    widows: 2;
+  }
+  .workspace .body > :last-child {
+    margin-bottom: 0;
+  }
+  dialog,
+  dialog::backdrop,
   .workspace .topbar,
   .toolbar,
   .workspace footer,

@@ -34,32 +34,6 @@ export function useDocument(roomId: string) {
     }
   }, [ready, doc.title, editable, editor])
 
-  // Tag only the local DOM block. No shared formatting or cursor geometry
-  // is needed to keep the black insertion point visible on dark paper.
-  useEffect(() => {
-    if (!editable) return
-    let current: Element | null = null
-    function markBlock() {
-      const selection = document.getSelection()
-      const root = editor.getRootElement()
-      const node = selection?.focusNode
-      const element = node instanceof Element ? node : node?.parentElement
-      const block =
-        selection?.isCollapsed && element && root?.contains(element)
-          ? element.closest('p, li, h1, h2, h3, blockquote')
-          : null
-      if (block === current) return
-      current?.removeAttribute('data-typing')
-      current = block
-      current?.setAttribute('data-typing', '')
-    }
-    markBlock()
-    document.addEventListener('selectionchange', markBlock)
-    return () => {
-      document.removeEventListener('selectionchange', markBlock)
-      current?.removeAttribute('data-typing')
-    }
-  }, [editor, editable])
   useEffect(() => {
     let timer = 0
     function onInput() {

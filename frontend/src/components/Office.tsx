@@ -94,7 +94,7 @@ export default function Office({
               : 'Connecting…'}
         </span>
         {kind === 'presentation' ? 'Presentation' : 'Sheet 1 · A1–Z100'}
-        {!doc.preview && <Comments doc={doc} />}
+        {!doc.preview && !doc.provider.editToken && <Comments doc={doc} />}
         {!doc.preview && <EditorPreferencesButton kind={doc.kind} />}
       </footer>
     </div>

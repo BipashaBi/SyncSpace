@@ -46,24 +46,21 @@ async function download(label, ext) {
 async function share(check) {
   await waitSaved()
   await button('Share').click()
-  const box = page.getByRole('checkbox')
-  await box.click()
-  await page.waitForFunction(() =>
-    document.querySelector('[aria-label="File link"]').value.includes('#view='),
-  )
-  const url = await page.getByLabel('File link').inputValue()
+  await button('Create viewer link').click()
+  const url = await page.getByLabel('Viewer link', { exact: true }).inputValue()
   assert(url.startsWith(page.url() + '#view='))
   await viewer.goto(url)
   await check()
   assert.equal(await button('Share', viewer).count(), 0)
-  await box.click()
-  await page.waitForFunction(
-    () => !document.querySelector('[aria-label="File link"]').value.includes('#view='),
-  )
+  await button('Revoke viewer link').click()
+  await button('Create viewer link').waitFor()
   await viewer.reload()
   await viewer.getByRole('alert').filter({ hasText: 'revoked' }).waitFor()
   await page.keyboard.press('Escape')
-  console.log('PASS anonymous read-only link and revocation for', new URL(url).pathname.split('/')[1])
+  console.log(
+    'PASS anonymous read-only link and revocation for',
+    new URL(url).pathname.split('/')[1],
+  )
   await button('SyncSpace – Back to documents').click()
 }
 try {

@@ -1,3 +1,7 @@
+import { alignment, alignmentOrder, type Alignment } from '../formatting'
+import { $findTableNode } from '@lexical/table'
+import TableTools from './TableTools'
+import TextColour from './TextColour'
 import { fonts, useEditorPreferences } from '../editorPreferences'
 import { useEffect, useRef, useState } from 'react'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
@@ -14,7 +18,6 @@ import {
   FORMAT_TEXT_COMMAND,
   REDO_COMMAND,
   UNDO_COMMAND,
-  type ElementFormatType,
   type RangeSelection,
   type TextFormatType,
 } from 'lexical'
@@ -60,7 +63,12 @@ const formats: [TextFormatType, LucideIcon, string][] = [
   ['strikethrough', Strikethrough, 'Strikethrough'],
   ['highlight', Highlighter, 'Highlight'],
 ]
-const alignments = { left: AlignLeft, center: AlignCenter, right: AlignRight, justify: AlignJustify }
+const alignments = {
+  left: AlignLeft,
+  center: AlignCenter,
+  right: AlignRight,
+  justify: AlignJustify,
+}
 const styles = {
   paragraph: 'Normal text',
   h1: 'Heading 1',
@@ -69,18 +77,26 @@ const styles = {
   quote: 'Quote',
 }
 
-export default function Toolbar() {
+type ToolbarProps = {
+  title: { color?: string; textAlign: Alignment } | null
+  onTitleFormat: (key: 'color' | 'align', value: string | null) => void
+}
+const alignmentName = (align: Alignment) => (align === 'center' ? 'centre' : align)
+
+export default function Toolbar({ title, onTitleFormat }: ToolbarProps) {
   const [editor] = useLexicalComposerContext()
   const { prefs } = useEditorPreferences()
   const [undo, setUndo] = useState(false)
   const [redo, setRedo] = useState(false)
   const previous = useRef<RangeSelection | null>(null)
   const [current, setCurrent] = useState({
+    table: false,
     style: 'paragraph',
     align: 'left',
     list: '',
     font: '',
     size: '',
+    color: '',
     marks: [] as TextFormatType[],
   })
 
@@ -112,12 +128,14 @@ export default function Toolbar() {
           if (!node) return
           const style = $isHeadingNode(node) ? node.getTag() : node.getType()
           setCurrent({
+            table: !!$findTableNode(selection.anchor.getNode()),
             style: style in styles ? style : 'paragraph',
             align: node.getFormatType() || 'left',
             list: $isListNode(node) ? node.getListType() : '',
             marks: formats.map(([mark]) => mark).filter((mark) => selection.hasFormat(mark)),
             font: $getSelectionStyleValueForProperty(selection, 'font-family', ''),
             size: $getSelectionStyleValueForProperty(selection, 'font-size', ''),
+            color: $getSelectionStyleValueForProperty(selection, 'color', ''),
           })
         })
       }),
@@ -126,6 +144,7 @@ export default function Toolbar() {
   }, [editor])
 
   function update(fn: (selection: RangeSelection) => void) {
+    if (!editor.isEditable()) return
     editor.update(() => {
       if (!$getSelection()) {
         if (previous.current) $setSelection(previous.current.clone())
@@ -148,7 +167,31 @@ export default function Toolbar() {
       )
     })
   }
-  const Alignment = alignments[current.align as keyof typeof alignments] || AlignLeft
+  function setColour(color: string | null) {
+    if (title) return onTitleFormat('color', color)
+    update((selection) => {
+      const block = selection.anchor.getNode().getTopLevelElement()
+      // A caret in a heading formats the whole heading. With an explicit
+      // selection, only the selected characters should change.
+      if (selection.isCollapsed() && $isHeadingNode(block) && !block.isEmpty()) {
+        const caret = selection.clone()
+        $patchStyleText(block.select(0, block.getChildrenSize()), { color })
+        $setSelection(caret)
+        $patchStyleText(caret, { color })
+      } else {
+        $patchStyleText(selection, { color })
+      }
+    })
+  }
+  const align = title?.textAlign ?? alignment(current.align)
+  const next = alignmentOrder[(alignmentOrder.indexOf(align) + 1) % alignmentOrder.length]
+  const AlignIcon = alignments[align]
+  const alignLabel = 'Alignment: ' + alignmentName(align) + '. Switch to ' + alignmentName(next)
+  const colourLabel = title
+    ? 'Title colour'
+    : current.style.startsWith('h')
+      ? 'Heading colour'
+      : 'Text colour'
   return (
     <div
       className="tools"
@@ -158,129 +201,140 @@ export default function Toolbar() {
         if ((e.target as Element).closest('button')) e.preventDefault()
       }}
     >
+      <TextColour
+        label={colourLabel}
+        value={title ? title.color : current.color}
+        onChange={setColour}
+      />
       <button
-        disabled={!undo}
-        title="Undo"
-        aria-label="Undo"
-        onClick={() => editor.dispatchCommand(UNDO_COMMAND, undefined)}
+        type="button"
+        title={alignLabel}
+        aria-label={alignLabel}
+        data-alignment={align}
+        onClick={() => {
+          if (title) onTitleFormat('align', next)
+          else update(() => editor.dispatchCommand(FORMAT_ELEMENT_COMMAND, next))
+        }}
       >
-        <Undo2 />
-      </button>
-      <button
-        disabled={!redo}
-        title="Redo"
-        aria-label="Redo"
-        onClick={() => editor.dispatchCommand(REDO_COMMAND, undefined)}
-      >
-        <Redo2 />
+        <AlignIcon />
       </button>
       <hr />
-      <label className="select-control">
-        <select aria-label="Text style" value={current.style} onChange={(e) => style(e.target.value)}>
-          {Object.entries(styles).map(([key, name]) => (
-            <option key={key} value={key}>
-              {name}
-            </option>
+      {title ? (
+        <span className="title-tools">Document title</span>
+      ) : (
+        <>
+          <TableTools inTable={current.table} update={update} />
+          <button
+            disabled={!undo}
+            title="Undo"
+            aria-label="Undo"
+            onClick={() => editor.dispatchCommand(UNDO_COMMAND, undefined)}
+          >
+            <Undo2 />
+          </button>
+          <button
+            disabled={!redo}
+            title="Redo"
+            aria-label="Redo"
+            onClick={() => editor.dispatchCommand(REDO_COMMAND, undefined)}
+          >
+            <Redo2 />
+          </button>
+          <hr />
+          <label className="select-control">
+            <select
+              aria-label="Text style"
+              value={current.style}
+              onChange={(e) => style(e.target.value)}
+            >
+              {Object.entries(styles).map(([key, name]) => (
+                <option key={key} value={key}>
+                  {name}
+                </option>
+              ))}
+            </select>
+            <ChevronDown />
+          </label>
+          <hr />
+          <label className="select-control">
+            <select
+              aria-label="Font"
+              value={current.font}
+              onChange={(e) => {
+                const font = e.target.value
+                update((sel) => $patchStyleText(sel, { 'font-family': font || null }))
+              }}
+            >
+              <option value="">Default ({prefs.font})</option>
+              {fonts.map((name) => (
+                <option key={name}>{name}</option>
+              ))}
+            </select>
+            <ChevronDown />
+          </label>
+          <label className="select-control size">
+            <select
+              aria-label="Font size"
+              value={current.size}
+              onChange={(e) => {
+                const size = e.target.value
+                update((sel) => $patchStyleText(sel, { 'font-size': size || null }))
+              }}
+            >
+              <option value="">{{ h1: 32, h2: 24, h3: 20 }[current.style] || prefs.size}</option>
+              {[12, 14, 16, 18, 20, 24, 28, 32, 40, 48].map((n) => (
+                <option key={n} value={n + 'px'}>
+                  {n} px
+                </option>
+              ))}
+            </select>
+            <ChevronDown />
+          </label>
+          <hr />
+          {formats.map(([format, Icon, label]) => (
+            <button
+              key={format}
+              title={label}
+              aria-label={label}
+              aria-pressed={current.marks.includes(format)}
+              onClick={() => update(() => editor.dispatchCommand(FORMAT_TEXT_COMMAND, format))}
+            >
+              <Icon />
+            </button>
           ))}
-        </select>
-        <ChevronDown />
-      </label>
-      <hr />
-      <label className="select-control">
-        <select
-          aria-label="Font"
-          value={current.font}
-          onChange={(e) => {
-            const font = e.target.value
-            update((sel) => $patchStyleText(sel, { 'font-family': font || null }))
-          }}
-        >
-          <option value="">Default ({prefs.font})</option>
-          {fonts.map((name) => (
-            <option key={name}>{name}</option>
-          ))}
-        </select>
-        <ChevronDown />
-      </label>
-      <label className="select-control size">
-        <select
-          aria-label="Font size"
-          value={current.size}
-          onChange={(e) => {
-            const size = e.target.value
-            update((sel) => $patchStyleText(sel, { 'font-size': size || null }))
-          }}
-        >
-          <option value="">{{ h1: 32, h2: 24, h3: 20 }[current.style] || prefs.size}</option>
-          {[12, 14, 16, 18, 20, 24, 28, 32, 40, 48].map((n) => (
-            <option key={n} value={n + 'px'}>
-              {n} px
-            </option>
-          ))}
-        </select>
-        <ChevronDown />
-      </label>
-      <hr />
-      {formats.map(([format, Icon, label]) => (
-        <button
-          key={format}
-          title={label}
-          aria-label={label}
-          aria-pressed={current.marks.includes(format)}
-          onClick={() => update(() => editor.dispatchCommand(FORMAT_TEXT_COMMAND, format))}
-        >
-          <Icon />
-        </button>
-      ))}
-      <hr />
-      <label className="select-control align">
-        <Alignment />
-        <ChevronDown />
-        <select
-          aria-label="Alignment"
-          value={current.align}
-          onChange={(e) => {
-            const align = e.target.value as ElementFormatType
-            update(() => editor.dispatchCommand(FORMAT_ELEMENT_COMMAND, align))
-          }}
-        >
-          {Object.keys(alignments).map((key) => (
-            <option value={key} key={key}>
-              Align {key}
-            </option>
-          ))}
-        </select>
-      </label>
-      <button
-        title="Bulleted list"
-        aria-label="Bulleted list"
-        aria-pressed={current.list === 'bullet'}
-        onClick={() =>
-          update(() =>
-            editor.dispatchCommand(
-              current.list === 'bullet' ? REMOVE_LIST_COMMAND : INSERT_UNORDERED_LIST_COMMAND,
-              undefined,
-            ),
-          )
-        }
-      >
-        <List />
-      </button>
-      <button
-        title="Numbered list"
-        aria-label="Numbered list"
-        aria-pressed={current.list === 'number'}
-        onClick={() =>
-          update(() =>
-            editor.dispatchCommand(
-              current.list === 'number' ? REMOVE_LIST_COMMAND : INSERT_ORDERED_LIST_COMMAND,
-              undefined,
-            ),
-          )
-        }
-      >
-        <ListOrdered />
-      </button>
+          <hr />
+          <button
+            title="Bulleted list"
+            aria-label="Bulleted list"
+            aria-pressed={current.list === 'bullet'}
+            onClick={() =>
+              update(() =>
+                editor.dispatchCommand(
+                  current.list === 'bullet' ? REMOVE_LIST_COMMAND : INSERT_UNORDERED_LIST_COMMAND,
+                  undefined,
+                ),
+              )
+            }
+          >
+            <List />
+          </button>
+          <button
+            title="Numbered list"
+            aria-label="Numbered list"
+            aria-pressed={current.list === 'number'}
+            onClick={() =>
+              update(() =>
+                editor.dispatchCommand(
+                  current.list === 'number' ? REMOVE_LIST_COMMAND : INSERT_ORDERED_LIST_COMMAND,
+                  undefined,
+                ),
+              )
+            }
+          >
+            <ListOrdered />
+          </button>
+        </>
+      )}
     </div>
   )
 }

@@ -1,0 +1,240 @@
+.body .table-scroll {
+  overflow-x: auto;
+  margin: 1em 0;
+  scrollbar-width: thin;
+}
+.body .document-table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+  color: var(--text);
+  line-height: 1.45;
+}
+.document-table :is(td, th) {
+  border: 1px solid #afc9d9;
+  vertical-align: top;
+  text-align: left;
+  padding: 9px 12px;
+  overflow-wrap: anywhere;
+}
+.document-table th {
+  background: #def1fc;
+  font-weight: 650;
+}
+.body .document-table :is(td, th) > :first-child {
+  margin-top: 0;
+}
+.body .document-table :is(td, th) > :last-child {
+  margin-bottom: 0;
+}
+.body .document-table .selected-cell {
+  background: #bde8ff;
+}
+@media screen {
+  .document-table col {
+    min-width: 90px;
+  }
+  .document-table:has(tr > :nth-child(4)) {
+    min-width: 400px;
+  }
+  .document-table:has(tr > :nth-child(6)) {
+    min-width: 560px;
+  }
+  .document-table:has(tr > :nth-child(8)) {
+    min-width: 720px;
+  }
+}
+@media print {
+  .body .table-scroll {
+    overflow: visible;
+  }
+  .document-table tr {
+    break-inside: avoid;
+  }
+  .body .document-table .selected-cell {
+    background: transparent;
+  }
+}
+.document-dialog {
+  border: 1px solid var(--line);
+  padding: 22px;
+  width: min(430px, 94vw);
+  color: var(--text);
+  background: var(--panel);
+  font-size: 0.875rem;
+}
+.document-dialog-header,
+.table-numbers,
+.table-header-choice,
+.attachment-list li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.document-dialog-header > svg,
+.attachment-list li > svg {
+  color: var(--brand);
+}
+.document-dialog-header h2 {
+  flex: 1;
+  font-size: 1.14rem;
+  letter-spacing: -0.02em;
+}
+.document-dialog p {
+  font-size: 0.82rem;
+  line-height: 1.55;
+  margin: 12px 0 16px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.document-dialog p[role='alert'] {
+  color: var(--alert);
+}
+.table-dialog {
+  width: min(364px, 94vw);
+}
+.table-sizes {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: 4px;
+  margin: 16px 0;
+}
+.table-sizes button {
+  aspect-ratio: 1.26;
+  border: 1px solid var(--line);
+  background: var(--subtle);
+  border-radius: 4px;
+}
+.table-sizes button[data-filled='true'] {
+  background: var(--tint);
+  border-color: var(--brand);
+}
+.table-sizes button:hover {
+  background: var(--sky);
+}
+.table-numbers {
+  gap: 16px;
+}
+.table-numbers label {
+  display: grid;
+  gap: 6px;
+  font-size: 0.8rem;
+  flex: 1;
+  font-weight: 600;
+  min-width: 0;
+}
+.table-numbers input {
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--subtle);
+  width: 100%;
+  color: var(--text);
+  padding: 9px;
+  font: inherit;
+}
+.table-header-choice {
+  font-size: 0.82rem;
+  margin: 16px 0;
+  cursor: pointer;
+}
+.table-header-choice input {
+  margin: 0;
+  width: 16px;
+  height: 16px;
+}
+.table-dialog .primary {
+  width: 100%;
+}
+.table-actions {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+}
+.table-actions button {
+  padding: 12px 6px;
+  background: var(--subtle);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font-size: 0.81rem;
+}
+.table-actions button:disabled {
+  opacity: 0.48;
+}
+.table-actions button:hover:not(:disabled) {
+  background: var(--hover);
+}
+.table-actions svg {
+  width: 16px;
+  height: 16px;
+}
+.table-actions .remove-table {
+  grid-column: 1/-1;
+  color: var(--alert);
+}
+.attachment-trigger {
+  gap: 4px;
+  flex-shrink: 0;
+  padding: 0 6px;
+}
+.attachment-trigger span {
+  display: grid;
+  place-items: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  background: var(--tint);
+  color: var(--brand);
+  border-radius: 9px;
+  font-size: 0.7rem;
+  font-weight: 650;
+}
+.attachment-drop {
+  width: 100%;
+  flex-direction: column;
+  border: 1px dashed var(--brand);
+  background: var(--subtle);
+  border-radius: 12px;
+  padding: 20px 10px;
+  color: var(--brand);
+  font-size: 0.9rem;
+}
+.attachment-drop:hover,
+.attachment-drop[data-drag='true'] {
+  background: var(--tint);
+}
+.attachment-drop span,
+.attachment-list small {
+  font-size: 0.77rem;
+  color: var(--muted);
+}
+.attachment-dialog .attachment-limit {
+  text-align: center;
+  font-size: 0.75rem;
+  margin-bottom: 4px;
+}
+.attachment-list {
+  list-style: none;
+  padding: 0;
+  margin: 16px 0 0;
+}
+.attachment-list li {
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+  gap: 6px;
+}
+.attachment-list li:last-child {
+  padding-bottom: 0;
+}
+.attachment-list li div {
+  display: grid;
+  gap: 4px;
+  flex: 1;
+  overflow-wrap: anywhere;
+  font-weight: 550;
+}
+.attachment-list li small {
+  font-weight: 400;
+}
+.attachment-list button[title='Remove']:hover {
+  color: var(--alert);
+}
