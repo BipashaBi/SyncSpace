@@ -8,6 +8,7 @@ import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext
 import {
   $createParagraphNode,
   $getRoot,
+  $isElementNode,
   $getSelection,
   $isRangeSelection,
   $setSelection,
@@ -125,7 +126,7 @@ export default function Toolbar({ title, onTitleFormat }: ToolbarProps) {
           if (!$isRangeSelection(selection)) return
           previous.current = selection.clone()
           const node = selection.anchor.getNode().getTopLevelElement()
-          if (!node) return
+          if (!$isElementNode(node)) return
           const style = $isHeadingNode(node) ? node.getTag() : node.getType()
           setCurrent({
             table: !!$findTableNode(selection.anchor.getNode()),
@@ -188,7 +189,7 @@ export default function Toolbar({ title, onTitleFormat }: ToolbarProps) {
   const AlignIcon = alignments[align]
   const alignLabel = 'Alignment: ' + alignmentName(align) + '. Switch to ' + alignmentName(next)
   const colourLabel = title
-    ? 'Title colour'
+    ? 'Document heading colour'
     : current.style.startsWith('h')
       ? 'Heading colour'
       : 'Text colour'
@@ -220,7 +221,7 @@ export default function Toolbar({ title, onTitleFormat }: ToolbarProps) {
       </button>
       <hr />
       {title ? (
-        <span className="title-tools">Document title</span>
+        <span className="title-tools">Document heading</span>
       ) : (
         <>
           <TableTools inTable={current.table} update={update} />

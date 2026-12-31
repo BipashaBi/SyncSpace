@@ -56,7 +56,7 @@ export default function HomePage() {
   const navigate = useNavigate()
 
   useEffect(() => {
-    document.title = 'My workspace · SyncSpace'
+    document.title = 'SyncSpace'
     const controller = new AbortController()
     fetch(api + '/documents', { signal: controller.signal })
       .then((res) => {

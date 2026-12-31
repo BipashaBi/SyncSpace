@@ -4,11 +4,12 @@
   "description": "SyncSpace permission and convergence checks",
   "scripts": {
     "start": "node loadtest.js",
-    "test": "node loadtest.js && node browser.mjs && node check-ui.mjs && node suite.mjs && node settings.mjs && node appearance.mjs && node caret.mjs && node colours.mjs && node document-tools.mjs && node editor-preferences.mjs && node options.mjs",
+    "test": "node loadtest.js && node browser.mjs && node check-ui.mjs && node suite.mjs && node titles.mjs && node settings.mjs && node appearance.mjs && node neutral.mjs && node caret.mjs && node colours.mjs && node document-tools.mjs && node images.mjs && node page-layout.mjs && node editor-preferences.mjs && node options.mjs",
     "browser": "node browser.mjs",
     "ui": "node check-ui.mjs",
     "settings": "node settings.mjs",
     "appearance": "node appearance.mjs",
+    "neutral": "node neutral.mjs",
     "caret": "node caret.mjs",
     "lighthouse": "node lighthouse.mjs",
     "accessibility": "node accessibility.mjs",
@@ -17,6 +18,9 @@
     "share-print": "node share-print.mjs",
     "colours": "node colours.mjs",
     "document-tools": "node document-tools.mjs",
+    "images": "node images.mjs",
+    "page-layout": "node page-layout.mjs",
+    "titles": "node titles.mjs",
     "suite": "node suite.mjs"
   },
   "dependencies": {

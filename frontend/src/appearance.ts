@@ -1,3 +1,4 @@
+import { neutral, neutralColors } from './neutral.ts'
 import { guestMode, guestThemeKey } from './guestTheme.ts'
 import { PreferenceStore, usePreferenceStore } from './preferenceStore.ts'
 import { createContext, useContext, useSyncExternalStore } from 'react'
@@ -10,6 +11,7 @@ export type Palette = {
   dark: string
 }
 export const presets: Palette[] = [
+  neutral,
   { id: 'sky', name: 'Sky Blue', accent: '#49c4fc', light: '#eff8fe', dark: '#091725' },
   { id: 'ocean', name: 'Ocean', accent: '#427bfa', light: '#eef3ff', dark: '#0c1530' },
   { id: 'mint', name: 'Mint', accent: '#2dcfb0', light: '#e9faf6', dark: '#08221f' },
@@ -32,7 +34,7 @@ export type Appearance = {
 }
 export const defaults: Appearance = {
   mode: 'system',
-  theme: 'sky',
+  theme: neutral.id,
   font: 'inter',
   size: 'standard',
   density: 'comfortable',
@@ -69,6 +71,10 @@ function luminance(hex: string) {
 }
 
 export function colors(p: Palette, dark: boolean, high: boolean) {
+  const fixed = p.id === neutral.id ? neutralColors(dark) : undefined
+  if (fixed && !high) return fixed
+  // High contrast adapts the active blue with the same rules as any other accent.
+  const seed = fixed?.['--sky'] ?? p.accent
   const white = '#ffffff',
     black = '#000000'
   const ink = dark ? white : black
@@ -78,10 +84,11 @@ export function colors(p: Palette, dark: boolean, high: boolean) {
   let base = raw
   for (let i = 1; i <= 20 && (dark ? luminance(base) > 0.05 : luminance(base) < 0.74); i++)
     base = mix(raw, backdrop, i / 20)
-  const panel = dark ? mix(base, mix(p.accent, white, 0.35), high ? 0.035 : 0.09) : white
-  const tint = mix(panel, p.accent, dark ? (high ? 0.09 : 0.18) : 0.21)
+  const panel =
+    fixed?.['--panel'] ?? (dark ? mix(base, mix(seed, white, 0.35), high ? 0.035 : 0.09) : white)
+  const tint = mix(panel, seed, dark ? (high ? 0.09 : 0.18) : 0.21)
   const subtle = mix(panel, dark ? white : base, dark ? 0.04 : 0.76)
-  const hover = mix(panel, p.accent, high ? 0.06 : 0.11)
+  const hover = mix(panel, seed, high ? 0.06 : 0.11)
   const surfaces = [base, panel, tint, subtle, hover].map(luminance)
   const limit = dark ? Math.max(...surfaces) : Math.min(...surfaces)
   function readable(color: string, ratio = high ? 7 : 4.5) {
@@ -92,8 +99,8 @@ export function colors(p: Palette, dark: boolean, high: boolean) {
     }
     return ink
   }
-  const onAccent = luminance(p.accent) > 0.179 ? black : white
-  const accent = high ? readable(p.accent) : p.accent
+  const onAccent = luminance(seed) > 0.179 ? black : white
+  const accent = high ? readable(seed) : seed
   const foreground = high ? backdrop : onAccent
   return {
     '--base': base,
@@ -101,16 +108,16 @@ export function colors(p: Palette, dark: boolean, high: boolean) {
     '--subtle': subtle,
     '--tint': tint,
     '--hover': hover,
-    '--text': high ? ink : readable(mix(ink, mix(p.accent, '#889db0', 0.35), dark ? 0.17 : 0.23), 7),
-    '--muted': readable(mix(ink, mix(p.accent, '#8998aa', 0.75), 0.74)),
-    '--brand': readable(dark ? mix(p.accent, white, 0.23) : p.accent),
+    '--text': high ? ink : readable(mix(ink, mix(seed, '#889db0', 0.35), dark ? 0.17 : 0.23), 7),
+    '--muted': readable(mix(ink, mix(seed, '#8998aa', 0.75), 0.74)),
+    '--brand': readable(dark ? mix(seed, white, 0.23) : seed),
     '--line': high
       ? readable(mix(panel, ink, 0.15), 3)
-      : mix(panel, mix(ink, p.accent, 0.4), dark ? 0.24 : 0.16),
+      : mix(panel, mix(ink, seed, 0.4), dark ? 0.24 : 0.16),
     '--placeholder': readable(mix(panel, ink, 0.42)),
     '--alert': readable(dark ? '#ff96a5' : '#af2543'),
     '--sky': accent,
-    '--caret': dark || p.accent.toLowerCase() === white ? black : accent,
+    '--caret': !fixed && (dark || seed.toLowerCase() === white) ? black : accent,
     '--sky-hover': mix(accent, foreground === black ? white : black, 0.19),
     '--on-sky': foreground,
   }

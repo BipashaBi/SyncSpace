@@ -576,7 +576,7 @@ function Help() {
         {[
           [
             'Create and edit',
-            'Choose a document, presentation or spreadsheet in the workspace. Changes save automatically. Wait for Saved before closing a file.',
+            'Choose a file in the workspace. Rename it in the top bar. In documents, press Enter to move from the file name to the heading on the page. The heading prints with your content. Wait for Saved before closing a file.',
           ],
           [
             'Invite collaborators',

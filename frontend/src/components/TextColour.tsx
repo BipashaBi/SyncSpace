@@ -163,7 +163,7 @@ export default function TextColour({ label, value, onChange }: Props) {
           setSampling(false)
         }}
       >
-        <span style={{ borderColor: selected }}>
+        <span style={{ borderColor: value || 'var(--text)' }}>
           <Type />
         </span>
         <ChevronDown />

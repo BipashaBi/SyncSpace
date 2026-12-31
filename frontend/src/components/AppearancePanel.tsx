@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
+import { neutral, neutralColors } from '../neutral'
 import { Check } from 'lucide-react'
 import {
   activePalette,
@@ -46,7 +47,10 @@ function Landscape({ palette, dark }: { palette: Palette; dark: boolean }) {
       preserveAspectRatio="xMidYMid slice"
       aria-hidden="true"
       style={
-        { '--hue': palette.accent, '--ground': dark ? palette.dark : palette.light } as CSSProperties
+        {
+          '--hue': palette.id === neutral.id ? neutralColors(dark)['--sky'] : palette.accent,
+          '--ground': dark ? palette.dark : palette.light,
+        } as CSSProperties
       }
     >
       <circle cx="128" cy="23" r="12" fill="#fff" opacity=".95" />
@@ -100,9 +104,9 @@ function PaletteEditor({
     draft.original &&
     !prefs.custom.includes(draft.original) &&
     JSON.stringify(draft.original) !== JSON.stringify(prefs.custom.find((c) => c.id === value.id))
-  const taken = [...presets, ...prefs.custom].some(
-    (p) => p.id !== value.id && p.name.toLowerCase() === name.toLowerCase(),
-  )
+  const taken =
+    name.toLowerCase() !== draft.original?.name.toLowerCase() &&
+    [...presets, ...prefs.custom].some((p) => p.name.toLowerCase() === name.toLowerCase())
   const invalid = fields.some(([field]) => !hex.test(value[field]))
   const error = changed
     ? 'This theme changed elsewhere. Close this window and reopen the theme.'
@@ -111,7 +115,7 @@ function PaletteEditor({
       : taken
         ? 'Choose a different name. This one is in use.'
         : invalid
-          ? 'Enter a six-digit hex color, such as #49C4FC.'
+          ? 'Enter a six-digit hex color, such as #2563EB.'
           : ''
   const preview = colors(invalid ? draft.initial : value, mode === 'dark', prefs.contrast)
   const adjusted = !invalid && preview['--base'].toLowerCase() !== value[mode].toLowerCase()
@@ -250,7 +254,8 @@ export default function AppearancePanel() {
       Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) =>
         b.toString(16).padStart(2, '0'),
       ).join('')
-    setDraft({ initial: { ...active, name: '', id } })
+    const accent = active.id === neutral.id ? neutralColors(dark)['--sky'] : active.accent
+    setDraft({ initial: { ...active, accent, name: '', id } })
   }
   function save(p: Palette) {
     const custom = draft?.original
@@ -262,7 +267,7 @@ export default function AppearancePanel() {
   function remove() {
     const id = draft?.original?.id
     change({
-      theme: prefs.theme === id ? 'sky' : prefs.theme,
+      theme: prefs.theme === id ? defaults.theme : prefs.theme,
       custom: prefs.custom.filter((p) => p.id !== id),
     })
     setDraft(null)
@@ -409,9 +414,12 @@ export default function AppearancePanel() {
         <div className="appearance-row">
           <div>
             <strong>Restore defaults</strong>
-            <p>Return to Sky Blue and system mode. Your custom themes stay saved.</p>
+            <p>Return to Neutral and system mode. Your custom themes stay saved.</p>
           </div>
-          <button className="secondary" onClick={() => change({ ...defaults, custom: prefs.custom })}>
+          <button
+            className="secondary"
+            onClick={() => change({ ...defaults, custom: prefs.custom })}
+          >
             Reset appearance
           </button>
         </div>

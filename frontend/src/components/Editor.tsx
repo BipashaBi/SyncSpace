@@ -3,7 +3,7 @@ import Comments from './Comments'
 import { EditorPreferencesButton } from './EditorPreferencesPanel'
 import { documentStyle, paperSizes, useEditorPreferences } from '../editorPreferences'
 import type { Doc } from 'yjs'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react'
 import { LexicalCollaboration } from '@lexical/react/LexicalCollaborationContext'
 import { LexicalComposer } from '@lexical/react/LexicalComposer'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
@@ -13,6 +13,15 @@ import { LexicalErrorBoundary } from '@lexical/react/LexicalErrorBoundary'
 import { CollaborationPlugin } from '@lexical/react/LexicalCollaborationPlugin'
 import { TablePlugin } from '@lexical/react/LexicalTablePlugin'
 import { TableNode, TableRowNode, TableCellNode } from '@lexical/table'
+import { GridNode, PaneNode, BreakNode } from './LayoutNodes'
+import PageTools, { CoverPage, RunningHeader } from './PageTools'
+import { pageLayout } from '../pageLayout'
+import '../pageLayout.css'
+import { ImageNode } from './ImageNode'
+import { ImageContext } from './imageFiles'
+import { useImages } from './useImages'
+import { ImageTools, InsertImage } from './ImageTools'
+import '../documentImages.css'
 import Attachments from './Attachments'
 import '../documentTools.css'
 import { ListPlugin } from '@lexical/react/LexicalListPlugin'
@@ -30,7 +39,19 @@ const config = {
   namespace: 'SyncSpace',
   editable: false,
   editorState: null,
-  nodes: [HeadingNode, QuoteNode, ListNode, ListItemNode, TableNode, TableRowNode, TableCellNode],
+  nodes: [
+    ImageNode,
+    GridNode,
+    PaneNode,
+    BreakNode,
+    HeadingNode,
+    QuoteNode,
+    ListNode,
+    ListItemNode,
+    TableNode,
+    TableRowNode,
+    TableCellNode,
+  ],
   theme: {
     table: 'document-table',
     tableScrollableWrapper: 'table-scroll',
@@ -77,6 +98,7 @@ function RemoteCarets({ cursors }: { cursors: Cursor[] }) {
         const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
         let offset = cursor.offset
         for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+          if (node.parentElement?.closest('.doc-image,.section-break')) continue
           const length = node.textContent?.length ?? 0
           if (offset > length) {
             offset -= length
@@ -130,7 +152,9 @@ function RemoteCarets({ cursors }: { cursors: Cursor[] }) {
 function Workspace({ roomId }: { roomId: string }) {
   const [editor] = useLexicalComposerContext()
   const doc = useDocument(roomId)
+  const images = useImages(doc)
   const provider = doc.provider
+  const layout = pageLayout(provider.doc)
   const titleFormat = provider.doc.getMap<string>('titleFormat')
   const titleCSS = titleStyle(titleFormat)
   const [titleActive, setTitleActive] = useState(false)
@@ -214,7 +238,7 @@ function Workspace({ roomId }: { roomId: string }) {
 
   function jump(key: string) {
     const area = view.current
-    const element = editor.getElementByKey(key)
+    const element = key ? editor.getElementByKey(key) : area?.querySelector('.body-paper')
     if (area && element) {
       area.scrollTop += element.getBoundingClientRect().top - area.getBoundingClientRect().top - 35
     } else if (area) area.scrollTop = 0
@@ -252,9 +276,11 @@ function Workspace({ roomId }: { roomId: string }) {
         >
           <PanelLeft size={18} />
         </button>
-        <div className="tool-scroll">
+        <div className="tool-scroll" key={images.context.selected}>
           {doc.role === 'viewer' && available ? (
             <span className="readonly">View only</span>
+          ) : images.picture && doc.editable ? (
+            <ImageTools picture={images.picture} clear={images.clear} />
           ) : (
             <Toolbar
               title={titleActive ? titleCSS : null}
@@ -267,7 +293,16 @@ function Workspace({ roomId }: { roomId: string }) {
             />
           )}
         </div>
-        <Attachments doc={doc} />
+        <div className="image-insert-group">
+          {doc.editable && <PageTools doc={doc} layout={layout} />}
+          {doc.editable && (
+            <InsertImage
+              insert={images.insert}
+              disabled={images.loading || doc.status === 'offline'}
+            />
+          )}
+          <Attachments doc={doc} insert={images.insert} />
+        </div>
         <button
           className="tool"
           title={focusLabel}
@@ -282,6 +317,19 @@ function Workspace({ roomId }: { roomId: string }) {
           <Minimize size={17} />
           Exit focus
         </button>
+      )}
+      {images.loading && (
+        <div role="status" className="image-notice">
+          Inserting image…
+        </div>
+      )}
+      {images.error && (
+        <div role="alert" className="image-notice">
+          {images.error}
+          <button aria-label="Dismiss image message" onClick={images.dismiss}>
+            <X size={16} />
+          </button>
+        </div>
       )}
       {doc.reason && available && (
         <div className="notice" role="alert">
@@ -324,9 +372,20 @@ function Workspace({ roomId }: { roomId: string }) {
                   <X size={16} />
                 </button>
               </div>
+              {layout.cover && (
+                <button
+                  onClick={() => {
+                    if (view.current) view.current.scrollTop = 0
+                    if (window.innerWidth < 1150) setOutline(false)
+                  }}
+                >
+                  <FileText size={16} />
+                  <span>Cover page</span>
+                </button>
+              )}
               <button onClick={() => jump('')} className={!active ? 'selected' : ''}>
                 <FileText size={16} />
-                <span>{doc.title || 'Untitled document'}</span>
+                <span>{doc.heading.trim() || 'Start of document'}</span>
               </button>
               {headings.map((h) => (
                 <button
@@ -354,23 +413,45 @@ function Workspace({ roomId }: { roomId: string }) {
             )
           }}
         >
+          {layout.cover && (
+            <article
+              className="paper cover-paper"
+              style={{ ...documentStyle(prefs), zoom: zoom / 100 }}
+            >
+              <CoverPage layout={layout} title={doc.heading} />
+            </article>
+          )}
           <article
-            className="paper"
-            style={{ ...documentStyle(prefs), zoom: zoom / 100 }}
-            onFocusCapture={(e) => setTitleActive(e.target.id === 'doc-title')}
+            className="paper body-paper"
+            style={
+              {
+                ...documentStyle(prefs),
+                zoom: zoom / 100,
+                '--page-accent': layout.accent,
+              } as CSSProperties
+            }
+            onPointerDownCapture={(e) => {
+              if (!(e.target as Element).closest('.doc-image')) images.clear()
+            }}
+            onFocusCapture={(e) => {
+              setTitleActive(e.target.id === 'doc-title')
+              if (e.target.id === 'doc-title') images.clear()
+            }}
+            onInputCapture={images.clear}
           >
+            <RunningHeader doc={doc} layout={layout} cache={images.context.cache} />
             <textarea
               rows={1}
               id="doc-title"
               style={titleCSS}
-              aria-label="Document title"
-              title="Document title"
+              aria-label="Document heading"
+              title="Document heading"
               spellCheck={prefs.spellcheck}
-              value={doc.title}
+              value={doc.heading}
               disabled={!doc.editable}
               maxLength={256}
-              onChange={(e) => doc.rename(e.target.value.replace(/[\r\n]+/g, ' '))}
-              data-empty={!doc.title}
+              onChange={(e) => provider.editHeading(e.target.value.replace(/[\r\n]+/g, ' '))}
+              data-empty={!doc.heading}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
                   e.preventDefault()
@@ -378,22 +459,27 @@ function Workspace({ roomId }: { roomId: string }) {
                 }
               }}
             />
-            {doc.title.trim() && (
+            {doc.heading.trim() && (
               <h1 className="print-title" style={titleCSS}>
-                {doc.title}
+                {doc.heading}
               </h1>
             )}
             <div className="writing">
-              <RichTextPlugin
-                contentEditable={
-                  <ContentEditable
-                    aria-label="Document body"
-                    className="body"
-                    spellCheck={prefs.spellcheck}
-                  />
-                }
-                ErrorBoundary={LexicalErrorBoundary}
-              />
+              <ImageContext.Provider value={images.context}>
+                <RichTextPlugin
+                  contentEditable={
+                    <ContentEditable
+                      aria-label="Document body"
+                      className="body"
+                      onPasteCapture={images.paste}
+                      onDragOverCapture={images.dragOver}
+                      onDropCapture={images.drop}
+                      spellCheck={prefs.spellcheck}
+                    />
+                  }
+                  ErrorBoundary={LexicalErrorBoundary}
+                />
+              </ImageContext.Provider>
               <CollaborationPlugin
                 id={roomId}
                 username={doc.user.name}
@@ -409,6 +495,12 @@ function Workspace({ roomId }: { roomId: string }) {
               />
               {prefs.cursors && <RemoteCarets cursors={doc.cursors} />}
             </div>
+            {(layout.footer || layout.numbers) && (
+              <div className="running-footer">
+                <span>{layout.footer}</span>
+                {layout.numbers && <span>Page 1</span>}
+              </div>
+            )}
           </article>
         </main>
       </div>

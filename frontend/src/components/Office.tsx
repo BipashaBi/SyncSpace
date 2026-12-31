@@ -26,7 +26,6 @@ export default function Office({
   kind: 'presentation' | 'spreadsheet'
 }) {
   const doc = useFile(roomId, kind)
-  const { prefs } = useEditorPreferences()
   const { provider } = doc
   useEffect(() => {
     provider.connect()
@@ -65,25 +64,10 @@ export default function Office({
       )}
       {doc.status === 'loading' ? (
         <main className="loading-file">Opening {kind}…</main>
+      ) : kind === 'presentation' ? (
+        <Slides file={doc} />
       ) : (
-        <>
-          <div className="file-heading" role="region" aria-label="File details">
-            <h1 className="visually-hidden">{doc.title || 'Untitled ' + kind}</h1>
-            <input
-              id="doc-title"
-              aria-label="File title"
-              title="File title"
-              spellCheck={prefs.spellcheck}
-              data-empty={!doc.title}
-              value={doc.title}
-              readOnly={!doc.editable}
-              maxLength={256}
-              onChange={(e) => doc.rename(e.target.value)}
-            />
-            {!doc.editable && <span className="readonly">View only</span>}
-          </div>
-          {kind === 'presentation' ? <Slides file={doc} /> : <Grid file={doc} />}
-        </>
+        <Grid file={doc} />
       )}
       <footer>
         <span className={'connection' + (doc.online ? ' live' : '')}>
@@ -93,6 +77,9 @@ export default function Office({
               ? 'Connected'
               : 'Connecting…'}
         </span>
+        {!doc.preview && doc.role === 'viewer' && doc.status !== 'loading' && (
+          <span>View only</span>
+        )}
         {kind === 'presentation' ? 'Presentation' : 'Sheet 1 · A1–Z100'}
         {!doc.preview && !doc.provider.editToken && <Comments doc={doc} />}
         {!doc.preview && <EditorPreferencesButton kind={doc.kind} />}

@@ -1,7 +1,12 @@
 package main
 
 import (
+	"bytes"
+	"image"
+	_ "image/jpeg"
+	_ "image/png"
 	"net/http"
+	"slices"
 	"time"
 
 	"go.mongodb.org/mongo-driver/bson"
@@ -16,10 +21,35 @@ const maxAttachmentBytes = 8 << 20
 const maxAttachments = 20
 
 type attachment struct {
-	ID    string `bson:"id" json:"id"`
-	Name  string `bson:"name" json:"name"`
-	Bytes int    `bson:"bytes" json:"bytes"`
-	Data  []byte `bson:"data,omitempty" json:"-"`
+	ID        string `bson:"id" json:"id"`
+	Name      string `bson:"name" json:"name"`
+	Bytes     int    `bson:"bytes" json:"bytes"`
+	ImageType string `bson:"imageType,omitempty" json:"imageType,omitempty"`
+	Data      []byte `bson:"data,omitempty" json:"-"`
+}
+
+// Only validated rasters can be referenced by a collaborative image node.
+// Ordinary files still download as opaque bytes, regardless of the supplied MIME type.
+func rasterType(data []byte) string {
+	config, kind, err := image.DecodeConfig(bytes.NewReader(data))
+	if err != nil || (kind != "jpeg" && kind != "png") || config.Width <= 0 || config.Height <= 0 ||
+		config.Width > 8192 || config.Height > 8192 || config.Width*config.Height > 16000000 {
+		return ""
+	}
+	if _, _, err := image.Decode(bytes.NewReader(data)); err != nil {
+		return ""
+	}
+	return "image/" + kind
+}
+
+func (d *document) imageIDs() []string {
+	var ids []string
+	for _, a := range d.Attachments {
+		if a.ImageType != "" {
+			ids = append(ids, a.ID)
+		}
+	}
+	return ids
 }
 
 func (s *server) changeAttachment(w http.ResponseWriter, r *http.Request, u *session) {
@@ -34,6 +64,7 @@ func (s *server) changeAttachment(w http.ResponseWriter, r *http.Request, u *ses
 		role := room.doc.linkRole(u.Name, token)
 		return (room.doc.Kind == "" || room.doc.Kind == "document") && u.valid() && (role == "owner" || role == "editor")
 	}
+	inline := r.Method == http.MethodPost && r.URL.Query().Get("inline") == "1"
 	var file attachment
 	if r.Method == http.MethodPost {
 		room.mu.Lock()
@@ -48,7 +79,12 @@ func (s *server) changeAttachment(w http.ResponseWriter, r *http.Request, u *ses
 		if data == nil {
 			return
 		}
-		file = attachment{ID: randomID(), Name: name, Bytes: len(data), Data: data}
+		kind := rasterType(data)
+		if inline && kind == "" {
+			fail(w, 400, "Choose a valid PNG or JPEG up to 16 megapixels and 8192 pixels per side.")
+			return
+		}
+		file = attachment{ID: randomID(), Name: name, Bytes: len(data), Data: data, ImageType: kind}
 	}
 	room.mu.Lock()
 	defer room.mu.Unlock()
@@ -83,6 +119,18 @@ func (s *server) changeAttachment(w http.ResponseWriter, r *http.Request, u *ses
 			fail(w, 404, "Attachment unavailable.")
 			return
 		}
+		// Serialize this check with commits so a stale dialog cannot break a saved image.
+		if list[index].ImageType != "" {
+			state, err := s.engine.compute(job{State: room.doc.State, Kind: room.doc.Kind, ImageIDs: room.doc.imageIDs()})
+			if err != nil {
+				fail(w, 503, "Could not check the document.")
+				return
+			}
+			if slices.Contains(state.Images, id) {
+				fail(w, 409, "Remove this image from the page and wait for it to save before deleting its file.")
+				return
+			}
+		}
 		filter["attachments.id"] = id
 		change["$pull"] = bson.M{"attachments": bson.M{"id": id}}
 	}
@@ -100,6 +148,10 @@ func (s *server) changeAttachment(w http.ResponseWriter, r *http.Request, u *ses
 	room.doc.UpdatedAt = now
 	room.doc.Attachments = list
 	room.fanout(map[string]any{"type": "attachments", "attachments": list}, nil)
+	if inline {
+		respond(w, http.StatusCreated, file)
+		return
+	}
 	w.WriteHeader(http.StatusNoContent)
 }
 

@@ -1,42 +1,21 @@
 :root {
   font-family: system-ui, sans-serif;
-  color: var(--text);
   font-size: 100%;
   color-scheme: light;
-  --base: #eff8fe;
-  --text: #132f44;
-  --panel: #ffffff;
-  --subtle: #f1f8fc;
-  --muted: #526d80;
-  --line: #d6e6f0;
-  --brand: #006fa5;
-  --sky: #49c4fc;
-  --caret: var(--sky);
-  --sky-hover: #77d6ff;
-  --tint: #d5efff;
-  --hover: #e4f4fd;
-  --placeholder: #526d80;
-  --alert: #af2543;
-  background: var(--base);
+  color: var(--text, #1f2937);
+  background: var(--base, #f3f4f6);
   -webkit-font-smoothing: antialiased;
 }
 :root[data-theme='dark'] {
   color-scheme: dark;
-  --base: #091725;
-  --text: #e5f5ff;
-  --panel: #102539;
-  --subtle: #142e43;
-  --muted: #a2bdd1;
-  --line: #284358;
-  --brand: #6bd2ff;
-  --sky: #4ac7ff;
-  --caret: #000;
   --typing-surface: #535a61;
-  --sky-hover: #82dbff;
-  --tint: #154662;
-  --hover: #1d3b51;
-  --placeholder: #8fa9bc;
-  --alert: #ff96a5;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) {
+    color-scheme: dark;
+    color: #e5e7eb;
+    background: #121212;
+  }
 }
 * {
   box-sizing: border-box;
@@ -118,13 +97,13 @@ svg {
 }
 .primary {
   background: var(--sky);
-  color: #052c46;
+  color: var(--on-sky);
   font-weight: 560;
   padding: 0 16px;
   height: 37px;
   font-size: 0.8125rem;
   border-radius: 9px;
-  box-shadow: 0 2px 3px #047bad20;
+  box-shadow: 0 1px 2px #0001;
   white-space: nowrap;
 }
 .primary:hover {

@@ -10,9 +10,12 @@ export function useFile(roomId: string, kind: Kind) {
   const view = useSyncExternalStore(provider.subscribe, provider.snapshot)
   const editable =
     view.role !== 'viewer' && !['failed', 'unavailable', 'loading'].includes(view.status)
+  const filename = view.title.trim() || 'Untitled ' + kind
+  const unavailable = kind === 'document' ? 'Document unavailable' : 'File unavailable'
+  const tabTitle = view.status === 'unavailable' ? unavailable : filename
   useEffect(() => {
-    document.title = (view.title || 'Untitled ' + kind) + ' · SyncSpace'
-  }, [view.title, kind])
+    document.title = tabTitle
+  }, [tabTitle])
   useEffect(() => {
     function beforeLeave(e: BeforeUnloadEvent) {
       if (provider.unsafeToClose()) {
@@ -35,6 +38,7 @@ export function useFile(roomId: string, kind: Kind) {
   }, [provider])
   return {
     ...view,
+    filename,
     kind,
     preview: !!provider.preview,
     provider,

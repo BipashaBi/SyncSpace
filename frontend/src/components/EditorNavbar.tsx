@@ -10,6 +10,7 @@ import {
   CloudOff,
   Link2,
   LoaderCircle,
+  Pencil,
   Printer,
   Download,
   Users,
@@ -46,7 +47,7 @@ export default function EditorNavbar({ doc }: { doc: FileSession }) {
     }
   }
   const [exporting, setExporting] = useState(false)
-  const filename = doc.title || 'Untitled ' + doc.kind
+  const { filename } = doc
   const format = { document: 'PDF', spreadsheet: 'Excel', presentation: 'PowerPoint' }[doc.kind]
   const loading = doc.status === 'loading' || doc.status === 'unavailable'
   async function download(print = false) {
@@ -71,7 +72,11 @@ export default function EditorNavbar({ doc }: { doc: FileSession }) {
     } catch (e) {
       preview?.close()
       console.error(e)
-      window.alert('Could not download this file. Please retry when connected.')
+      window.alert(
+        e instanceof Error && e.message === 'Image unavailable'
+          ? 'An image could not load. Reconnect or retry the image before exporting.'
+          : 'Could not download this file. Please retry when connected.',
+      )
     } finally {
       setExporting(false)
     }
@@ -121,17 +126,33 @@ export default function EditorNavbar({ doc }: { doc: FileSession }) {
         <Brand />
       </button>
       <ChevronRight className="crumb" size={16} />
-      <button
-        className="filename"
-        title={doc.editable ? 'Edit title' : filename}
-        onClick={() => {
-          const title = document.querySelector<HTMLInputElement | HTMLTextAreaElement>('#doc-title')
-          title?.focus()
-          title?.select()
-        }}
-      >
-        {filename}
-      </button>
+      {!doc.heading.trim() && <h1 className="visually-hidden">{filename}</h1>}
+      <label className="filename" title={doc.editable ? 'Rename ' + filename : filename}>
+        <input
+          id="file-title"
+          aria-label={doc.kind === 'document' ? 'Document title' : 'File title'}
+          value={doc.title}
+          placeholder={'Untitled ' + doc.kind}
+          readOnly={!doc.editable}
+          spellCheck={prefs.spellcheck}
+          maxLength={256}
+          onChange={(e) => doc.rename(e.currentTarget.value)}
+          onFocus={(e) => e.currentTarget.select()}
+          onBlur={(e) => {
+            const value = e.currentTarget.value
+            if (value !== value.trim()) doc.rename(value.trim())
+          }}
+          onKeyDown={(e) => {
+            if (e.nativeEvent.isComposing || !doc.editable) return
+            if (e.key === 'Enter') {
+              e.preventDefault()
+              if (doc.kind === 'document') document.getElementById('doc-title')?.focus()
+              else e.currentTarget.blur()
+            }
+          }}
+        />
+        {doc.editable && <Pencil size={13} aria-hidden="true" />}
+      </label>
       {!doc.preview && (
         <button
           className={'save ' + doc.status}

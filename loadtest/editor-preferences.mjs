@@ -144,6 +144,7 @@ try {
   await body.locator('h2').first().waitFor()
   assert.equal(await body.evaluate((el) => el.spellcheck), false)
   assert.equal(await label('Document title').evaluate((el) => el.spellcheck), false)
+  assert.equal(await label('Document heading').evaluate((el) => el.spellcheck), false)
   assert.equal(await page.locator('.word-count,.read-time,.outline,.carets').count(), 0)
   assert.equal(await page.getByRole('button', { name: /^Reset zoom,/ }).innerText(), '110%')
   const style = () =>

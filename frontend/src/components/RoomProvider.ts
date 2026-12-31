@@ -6,13 +6,14 @@ import { api, socketURL, request, previewToken, type Kind } from '../documents'
 
 export type Cursor = { id: string; name: string; color: string; offset: number; time: number }
 export type Role = 'owner' | 'editor' | 'viewer'
-export type Attachment = { id: string; name: string; bytes: number }
+export type Attachment = { id: string; name: string; bytes: number; imageType?: string }
 type View = {
   attachments: Attachment[]
   status: 'loading' | 'unavailable' | 'saving' | 'saved' | 'offline' | 'failed'
   role: Role
   online: number
   title: string
+  heading: string
   reason: string
   typing: string
   cursors: Cursor[]
@@ -74,6 +75,7 @@ export class RoomProvider extends ObservableV2<Events> implements Provider {
   readonly preview = previewToken()
   readonly editToken = new URLSearchParams(location.hash.slice(1)).get('edit') || ''
   private title = this.doc.getText('title')
+  private file?: Y.Map<string>
   private key: string
   private url: string
   private account: string
@@ -96,6 +98,7 @@ export class RoomProvider extends ObservableV2<Events> implements Provider {
     status: 'loading',
     online: 0,
     title: '',
+    heading: '',
     role: 'viewer',
     reason: '',
     typing: '',
@@ -118,9 +121,23 @@ export class RoomProvider extends ObservableV2<Events> implements Provider {
         return
       this.record(data)
     })
+    const updateTitles = () => this.publish(this.readTitles())
     if (kind !== 'document') this.doc.on('afterTransaction', () => this.publish({}))
-    else this.doc.getMap('titleFormat').observe(() => this.publish({}))
-    this.title.observe(() => this.publish({ title: this.title.toString() }))
+    else {
+      this.file = this.doc.getMap<string>('file')
+      this.file.observe(updateTitles)
+      this.doc.getMap('titleFormat').observe(() => this.publish({}))
+      this.doc.getMap('pageLayout').observe(() => this.publish({}))
+    }
+    this.title.observe(updateTitles)
+  }
+
+  private readTitles() {
+    const text = this.title.toString()
+    return {
+      title: this.file?.get('name') ?? this.file?.get('originalName') ?? text,
+      heading: this.file ? text : '',
+    }
   }
 
   subscribe = (fn: () => void) => {
@@ -225,7 +242,7 @@ export class RoomProvider extends ObservableV2<Events> implements Provider {
       status: this.initialized && !lock ? 'failed' : 'unavailable',
       online: 0,
       reason,
-      ...(lock ? { title: '', role: 'viewer' } : {}),
+      ...(lock ? { title: '', heading: '', role: 'viewer' } : {}),
     })
     this.socket?.close()
   }
@@ -275,7 +292,7 @@ export class RoomProvider extends ObservableV2<Events> implements Provider {
           this.initialized = true
           this.publish({
             status: 'saved',
-            title: this.title.toString(),
+            ...this.readTitles(),
             role: 'viewer',
             attachments: data.attachments ?? [],
           })
@@ -356,7 +373,7 @@ export class RoomProvider extends ObservableV2<Events> implements Provider {
             this.open = true
             this.publish({
               role: msg.role,
-              title: this.title.toString(),
+              ...this.readTitles(),
               attachments: msg.attachments ?? [],
             })
             if (msg.role === 'viewer' && this.queue.length) {
@@ -445,7 +462,23 @@ export class RoomProvider extends ObservableV2<Events> implements Provider {
   }
   rename(value: string) {
     if (!this.initialized || this.blocked || this.view.role === 'viewer') return
-    this.editText(this.title, value)
+    const file = this.file
+    if (!file) return this.editText(this.title, value)
+    this.doc.transact(() => {
+      file.set('name', value)
+      file.delete('originalName')
+    })
+  }
+  editHeading(value: string) {
+    const file = this.file
+    if (!file || !this.initialized || this.blocked || this.view.role === 'viewer') return
+    this.doc.transact(() => {
+      // Old snapshots have one title for both fields. Preserve it on the
+      // first heading edit, without competing with a simultaneous rename.
+      if (!file.has('name') && !file.has('originalName'))
+        file.set('originalName', this.title.toString().replace(/[\r\n]+/g, ' '))
+      this.editText(this.title, value)
+    })
   }
   editText(target: Y.Text, value: string) {
     if (!this.initialized || this.blocked || this.view.role === 'viewer') return

@@ -1,0 +1,112 @@
+/* Personal screen colours. The document's own images, custom colours,
+   slide designs and layout accent are independent of the reader's theme. */
+@media screen {
+  :root[data-palette='neutral'] {
+    .avatar {
+      background: var(--sky);
+      color: var(--on-sky);
+      box-shadow: none;
+    }
+    .writing-sample,
+    .search {
+      background: var(--base);
+    }
+    .search:focus-within {
+      background: var(--panel);
+    }
+    .theme-switch,
+    .workspace .tool:not(:disabled, [aria-expanded='true'], .download),
+    .tools button:not(:disabled, [aria-pressed='true'], [aria-expanded='true']),
+    .select-control svg,
+    .zoom button:not(:disabled),
+    .documents a svg {
+      color: var(--muted);
+    }
+    .filename:hover svg,
+    .documents a:hover svg,
+    .workspace .tool:not(:disabled):hover,
+    .tools button:not(:disabled):hover,
+    .tools button[aria-expanded='true'] {
+      color: var(--brand);
+    }
+    .toolbar {
+      box-shadow: none;
+    }
+    .live::before {
+      background: var(--brand);
+    }
+    .paper {
+      box-shadow: 0 2px 7px rgb(0 0 0 / 4%);
+    }
+    .body::selection,
+    .body *::selection {
+      background: color-mix(in srgb, var(--brand) 27%, var(--panel));
+    }
+
+    /* Use the same paper and ink across all three creation shortcuts. */
+    .create-card {
+      --art: var(--brand);
+      --card: var(--tint);
+      background: var(--panel);
+      color: var(--text);
+      border: 1px solid var(--line);
+      border-radius: 12px;
+    }
+    .create-card > svg:first-child {
+      color: var(--brand);
+    }
+    .create-card > svg:last-child {
+      color: var(--muted);
+    }
+    .card-art {
+      background: var(--subtle);
+      border: 1px solid var(--line);
+      box-shadow:
+        -5px 6px 0 var(--tint),
+        0 2px 12px rgb(0 0 0 / 6%);
+    }
+    .card-art i:not(:first-child) {
+      background: var(--muted);
+    }
+    .spreadsheet .card-art {
+      background:
+        repeating-linear-gradient(90deg, transparent 0 24%, var(--line) 24% 25%),
+        repeating-linear-gradient(0deg, var(--subtle) 0 11%, var(--line) 11% 12%);
+      border-top: 12px solid var(--brand);
+    }
+    .preview {
+      --wash: var(--panel);
+      --ink: var(--brand);
+      border-color: var(--line);
+    }
+    .mini {
+      background: var(--subtle);
+      border: 1px solid var(--line);
+      border-bottom: 0;
+      box-shadow: 0 3px 12px rgb(0 0 0 / 7%);
+    }
+    .mini i:not(:nth-child(4n + 2)) {
+      background: color-mix(in srgb, var(--muted) 25%, var(--panel));
+    }
+    .mini b {
+      color: var(--text);
+    }
+    .resume .mini {
+      border-top: 5px solid var(--ink);
+    }
+    .resume .mini::after {
+      background: var(--tint);
+    }
+    .proposal .mini {
+      border-left: 5px solid var(--ink);
+    }
+  }
+
+  /* Lighten dark custom inks only on screen. Keep the original colour for
+     the eyedropper, collaborators on light paper, printing and PDF export. */
+  :root[data-palette='neutral'][data-theme='dark']
+    .paper
+    :is(#doc-title, .body span)[style*='color:']:not(.highlight) {
+    -webkit-text-fill-color: oklch(from currentColor max(l, 0.75) c h);
+  }
+}
