@@ -12,20 +12,45 @@
   flex-shrink: 0;
 }
 .crumb {
-  color: #afb3c2;
+  color: var(--muted);
 }
 .filename {
-  display: block;
-  font-size: 0.875rem;
-  letter-spacing: -0.2px;
-  font-weight: 560;
+  display: flex;
+  align-items: center;
+  min-width: 0;
   max-width: 36vw;
-  text-overflow: ellipsis;
-  overflow: hidden;
-  white-space: nowrap;
-  text-align: left;
+  gap: 6px;
+  padding: 0 7px;
+  border-radius: 6px;
+  font-size: 0.9375rem;
+  font-weight: 560;
+  cursor: text;
 }
-.filename:hover {
+.filename input {
+  field-sizing: content;
+  height: 34px;
+  border-radius: 4px;
+  letter-spacing: -0.2px;
+  text-overflow: ellipsis;
+}
+.filename svg,
+.filename input:not(:focus)::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+.filename:has(input:read-write):hover {
+  background: var(--hover);
+}
+.filename:focus-within {
+  outline: 2px solid var(--brand);
+}
+.filename input:focus {
+  min-width: min(12rem, 22vw);
+  max-width: 100%;
+  text-overflow: clip;
+  outline: none;
+}
+.filename:focus-within svg {
   color: var(--brand);
 }
 .save,
@@ -84,7 +109,7 @@
 .tool:disabled,
 .tools button:disabled,
 .zoom button:disabled {
-  color: #a7acbe;
+  color: color-mix(in srgb, var(--muted) 60%, var(--panel));
 }
 .tools button[aria-pressed='true'],
 .tool[aria-expanded='true'] {
@@ -268,6 +293,9 @@
 }
 #doc-title[data-empty='true']:read-write:not(:focus) {
   box-shadow: inset 0 -1px var(--line);
+}
+#doc-title[data-empty='true']:disabled {
+  display: none;
 }
 #doc-title:focus-visible {
   outline: 2px solid var(--brand);
@@ -568,6 +596,19 @@ dialog::backdrop {
     font-size: 0.8125rem;
     flex: 1;
     max-width: none;
+    padding: 0 4px;
+    gap: 4px;
+  }
+  .filename input,
+  .filename input:focus {
+    flex: 1;
+    min-width: 0;
+  }
+  .filename input:focus {
+    font-size: 16px;
+  }
+  .filename:focus-within svg {
+    display: none;
   }
   .spacer {
     display: none;

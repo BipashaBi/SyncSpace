@@ -34,6 +34,11 @@ func TestAppearanceOptions(t *testing.T) {
 	if !p.valid() {
 		t.Fatal("custom theme rejected")
 	}
+	p.Custom[0].Name = "Neutral"
+	if !p.valid() {
+		t.Fatal("an existing custom theme called Neutral must still be usable")
+	}
+	p.Custom[0] = c
 	for _, mutation := range []func(*palette){
 		func(a *palette) { a.Accent = "red" },
 		func(a *palette) { a.Light = "#eee" },

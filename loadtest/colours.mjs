@@ -44,7 +44,9 @@ async function verify(p) {
   assert.equal(await css(p.locator('.body h2 span').first(), 'color'), 'rgb(4, 120, 87)')
   assert.equal(await css(p.locator('.body p').first(), 'textAlign'), 'justify')
   assert.equal(await css(p.locator('.body p span').first(), 'color'), 'rgb(136, 19, 55)')
-  assert.equal(await css(p.locator('.body p span').last(), 'color'), 'rgb(24, 43, 58)')
+  const dark = (await p.locator('html').getAttribute('data-theme')) === 'dark'
+  assert.equal(await css(p.locator('.body p span').last(), 'color'),
+    dark ? 'rgb(229, 231, 235)' : 'rgb(31, 41, 55)')
 }
 try {
   if (output) await mkdir(output, { recursive: true })
@@ -57,8 +59,8 @@ try {
   await button('Blank document').click()
   await live()
   await title.fill('The coastal garden')
-  assert.equal(await css(page.locator('.paper'), 'backgroundColor'), 'rgb(255, 255, 255)')
-  await button('Title colour').waitFor()
+  assert.equal(await css(page.locator('.paper'), 'backgroundColor'), 'rgb(30, 30, 30)')
+  await button('Document heading colour').waitFor()
   await colour.focus()
   await page.keyboard.press('Enter')
   await page.keyboard.press('Tab')
@@ -73,7 +75,7 @@ try {
   await cycle(title, ['right', 'center', 'justify', 'left', 'right', 'center'])
   assert.equal(await css(title, 'color'), 'rgb(3, 105, 161)')
   await saved()
-  console.log('PASS white page, title palette and full alignment cycle')
+  console.log('PASS neutral dark page, title palette and full alignment cycle')
   await title.press('Enter')
   await page.locator('.body:focus').waitFor()
   await page.keyboard.insertText('Plants for a windy balcony')

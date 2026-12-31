@@ -20,6 +20,7 @@ dialog {
   color: var(--text);
 }
 .theme-switch {
+  color: var(--muted);
   width: 36px;
   height: 36px;
   flex: none;
@@ -55,9 +56,7 @@ dialog {
   min-height: 100dvh;
   place-items: center;
   padding: 22px;
-  background:
-    radial-gradient(ellipse at 20% 0%, var(--tint), transparent 72%),
-    linear-gradient(135deg, var(--base) 60%, var(--tint));
+  background: var(--base);
 }
 .auth-card {
   width: min(100%, 408px);
@@ -65,7 +64,7 @@ dialog {
   border: 1px solid var(--line);
   border-radius: 20px;
   background: var(--panel);
-  box-shadow: 0 14px 70px #03648a17;
+  box-shadow: 0 8px 32px #0000000a, 0 2px 6px #00000008;
 }
 .auth-brand {
   display: flex;
@@ -104,16 +103,6 @@ dialog {
   border-color: var(--brand);
   box-shadow: 0 0 0 3px var(--tint);
 }
-/* Give a black caret a lighter surface without changing idle fields. */
-@media screen {
-  :root[data-theme='dark'] .auth-card label span:focus-within {
-    background: var(--typing-surface);
-    color: white;
-  }
-  :root[data-theme='dark'] .auth-card input:focus {
-    color: white;
-  }
-}
 .auth-card input {
   outline: none;
   width: 100%;
@@ -146,6 +135,7 @@ dialog {
   display: none;
 }
 .auth-brand .theme-switch {
+  color: var(--muted);
   width: 44px;
   height: 44px;
 }
@@ -155,9 +145,6 @@ dialog {
 .auth-card {
   min-width: 0;
   overflow-wrap: anywhere;
-}
-.auth-card label span {
-  border-color: var(--muted);
 }
 .auth-card input {
   min-width: 0;

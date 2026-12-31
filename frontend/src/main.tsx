@@ -9,6 +9,7 @@ import './settings.css'
 import './appearance.css'
 import './editorPreferences.css'
 import './options.css'
+import './neutral.css'
 
 import App from './App'
 

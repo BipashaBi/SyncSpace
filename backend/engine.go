@@ -10,16 +10,18 @@ import (
 )
 
 type job struct {
-	Kind    string   `json:"kind,omitempty"`
-	Seed    *seed    `json:"seed,omitempty"`
-	State   []byte   `json:"state,omitempty"`
-	Updates [][]byte `json:"updates,omitempty"`
+	ImageIDs []string `json:"imageIDs,omitempty"`
+	Kind     string   `json:"kind,omitempty"`
+	Seed     *seed    `json:"seed,omitempty"`
+	State    []byte   `json:"state,omitempty"`
+	Updates  [][]byte `json:"updates,omitempty"`
 }
 type result struct {
-	State    []byte `json:"state"`
-	Accepted []bool `json:"accepted"`
-	Delta    []byte `json:"delta"`
-	Title    string `json:"title"`
+	Images   []string `json:"images"`
+	State    []byte   `json:"state"`
+	Accepted []bool   `json:"accepted"`
+	Delta    []byte   `json:"delta"`
+	Title    string   `json:"title"`
 }
 
 // Use the same Yjs implementation as the browser. The child has no listener,

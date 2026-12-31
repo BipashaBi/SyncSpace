@@ -25,14 +25,14 @@ export function useDocument(roomId: string) {
     opened.current = true
     if (
       editable &&
-      !doc.title &&
+      !doc.heading &&
       document.activeElement === document.body &&
       matchMedia('(pointer: fine)').matches &&
       editor.getEditorState().read(() => $getRoot().getTextContentSize() === 0)
     ) {
       editor.getRootElement()?.focus({ preventScroll: true })
     }
-  }, [ready, doc.title, editable, editor])
+  }, [ready, doc.heading, editable, editor])
 
   useEffect(() => {
     let timer = 0
@@ -52,7 +52,7 @@ export function useDocument(roomId: string) {
       old?.removeEventListener('input', onInput)
       root?.addEventListener('input', onInput)
     })
-    // Import only text from the clipboard. Native HTML drops are disabled.
+    // The image picker handles files in the capture phase. Import other clipboard content as plain text.
     const paste = editor.registerCommand(
       PASTE_COMMAND,
       (event) => {

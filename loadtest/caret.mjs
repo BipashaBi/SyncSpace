@@ -14,7 +14,7 @@ const button = (name) => page.getByRole('button', { name, exact: true })
 const field = (name) => page.getByLabel(name, { exact: true })
 const saved = () => page.getByText('Saved to account', { exact: true }).waitFor()
 const back = () => button('SyncSpace – Back to documents').click()
-const sky = 'rgb(73, 196, 252)'
+const blue = 'rgb(37, 99, 235)'
 const custom = 'rgb(19, 185, 231)'
 const black = 'rgb(0, 0, 0)'
 
@@ -31,9 +31,9 @@ async function check(locator, color) {
 try {
   await page.goto(base)
   await button('New here? Create an account').waitFor()
-  await check(field('Username'), sky)
+  await check(field('Username'), blue)
   await button('Switch to dark mode').click()
-  await check(field('Password'), black)
+  await check(field('Password'), 'rgb(96, 165, 250)')
   await button('Switch to light mode').click()
   await button('New here? Create an account').click()
   await page.locator('#password-help').waitFor()
@@ -67,8 +67,8 @@ try {
   assert.equal(await background(body.locator('p').last()), 'rgba(0, 0, 0, 0)')
   await page.keyboard.press('ArrowUp')
   assert.equal(await background(body.locator('p').first()), 'rgba(0, 0, 0, 0)')
-  await check(field('Document title'), black)
-  assert.equal(await background(field('Document title')), 'rgba(0, 0, 0, 0)')
+  await check(field('Document heading'), black)
+  assert.equal(await background(field('Document heading')), 'rgba(0, 0, 0, 0)')
   await page.locator('.save.saved').waitFor({ state: 'attached' })
   await page.reload()
   await page.locator('.connection.live').waitFor()

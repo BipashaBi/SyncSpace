@@ -249,7 +249,7 @@
   white-space: nowrap;
 }
 .documents a svg:last-child {
-  color: #8e93a6;
+  color: var(--muted);
 }
 .documents p,
 .empty {

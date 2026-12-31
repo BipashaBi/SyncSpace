@@ -20,9 +20,6 @@
 .grid-scroll table {
   font-family: Inter, system-ui, sans-serif;
 }
-.primary {
-  color: var(--on-sky, #052c46);
-}
 .avatar {
   background: linear-gradient(135deg, var(--sky-hover), var(--sky));
   color: var(--on-sky, #052c46);
@@ -44,9 +41,6 @@
 }
 [data-density='compact'] .toolbar {
   min-height: 44px;
-}
-[data-density='compact'] .file-heading {
-  padding-block: 7px;
 }
 [data-density='compact'] .library {
   margin-block: 20px;
@@ -115,19 +109,23 @@
   :root[data-theme] {
     --base: white !important;
     --panel: white !important;
-    --text: #111 !important;
-    --brand: #06628e !important;
-    --muted: #303030 !important;
+    --text: #1f2937 !important;
+    --brand: #2563eb !important;
+    --muted: #4b5563 !important;
+    --subtle: #f9fafb !important;
+    --tint: #eff4ff !important;
+    --line: #e5e7eb !important;
     font-family: Inter, system-ui, sans-serif;
     font-size: 100%;
   }
 }
 
-/* Keep paper and the spreadsheet grid white even in custom and dark themes.
-   The workspace controls and the insertion caret retain the user's theme. */
-.workspace .paper,
-.sample-paper,
-.grid-scroll {
+/* The neutral page follows the interface. Other palettes keep white paper. */
+:is(.workspace .paper, .sample-paper, .grid-scroll) {
+  color: var(--text);
+  background: var(--panel);
+}
+:root:not([data-palette='neutral']) :is(.workspace .paper, .sample-paper, .grid-scroll) {
   color-scheme: light;
   --panel: #fff;
   --text: #182b3a;
@@ -136,23 +134,21 @@
   --brand: #006892;
   --line: #d6e1e9;
   --tint: #ccecff;
-  color: var(--text);
-  background: #fff;
 }
 .paper #doc-title:disabled {
   opacity: 1;
   -webkit-text-fill-color: currentColor;
 }
-:root[data-contrast='true'] :is(.paper, .sample-paper, .grid-scroll) {
+:root:not([data-palette='neutral'])[data-contrast='true'] :is(.paper, .sample-paper, .grid-scroll) {
   --text: #000;
   --muted: #111;
   --line: #637580;
 }
 @media screen {
-  :root[data-theme='dark'] :is(.search, .secret-input):focus-within,
-  :root[data-theme='dark']
+  :root[data-theme='dark']:not([data-palette='neutral']) :is(.search, .secret-input):focus-within,
+  :root[data-theme='dark']:not([data-palette='neutral'])
     :is(input, textarea):read-write:focus:not(.slide textarea, .paper textarea, .grid-scroll input),
-  :root[data-theme='dark'] .slide[data-palette='ocean'] textarea:focus {
+  :root[data-theme='dark']:not([data-palette='neutral']) .slide[data-palette='ocean'] textarea:focus {
     background-color: var(--typing-surface);
     color: white;
   }
@@ -291,7 +287,7 @@
 }
 .tile-grid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 14px;
 }
 .theme-tile {

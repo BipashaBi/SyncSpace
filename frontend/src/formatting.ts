@@ -7,7 +7,7 @@ export function alignment(value?: string) {
 }
 
 export const hexColour = /^#[0-9a-f]{6}$/i
-export const defaultInk = '#182b3a'
+export const defaultInk = '#1f2937'
 
 export function titleStyle(format: SharedMap<string>) {
   const color = format.get('color')
@@ -17,7 +17,7 @@ export function titleStyle(format: SharedMap<string>) {
   }
 }
 
-// Computed colours on the white page are opaque sRGB. Use the same six-digit
+// Authored text colours are opaque sRGB. Use the same six-digit
 // representation for the colour picker, collaboration and PDF output.
 export function rgbToHex(rgb: string) {
   const parts = /^rgb\((\d+),\s*(\d+),\s*(\d+)\)$/.exec(rgb)

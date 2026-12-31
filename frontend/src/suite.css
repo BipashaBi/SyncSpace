@@ -192,23 +192,6 @@ dialog {
 .loading-file {
   margin: auto;
 }
-.file-heading {
-  display: flex;
-  align-items: center;
-  padding: 12px 26px;
-  gap: 10px;
-  border-bottom: 1px solid var(--line);
-  background: var(--panel);
-}
-.file-heading #doc-title {
-  font-size: 21px;
-  letter-spacing: -0.6px;
-  margin: 0;
-  flex: 1;
-}
-.file-heading #doc-title:focus {
-  box-shadow: 0 2px var(--sky);
-}
 .office .toolbar {
   justify-content: start;
   overflow: auto;
@@ -539,9 +522,6 @@ dialog {
     padding: 8px;
     font-size: 0.75rem;
   }
-  .file-heading {
-    padding: 10px 14px;
-  }
   .deck {
     flex-direction: column;
   }
@@ -579,6 +559,11 @@ dialog {
   }
   .sheet-tools .tools hr {
     margin: 0 3px;
+  }
+}
+@media (max-width: 359px) {
+  .workspace .filename svg {
+    display: none;
   }
 }
 @media (max-width: 440px) {

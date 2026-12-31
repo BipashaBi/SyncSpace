@@ -11,14 +11,14 @@
   line-height: 1.45;
 }
 .document-table :is(td, th) {
-  border: 1px solid #afc9d9;
+  border: 1px solid var(--line);
   vertical-align: top;
   text-align: left;
   padding: 9px 12px;
   overflow-wrap: anywhere;
 }
 .document-table th {
-  background: #def1fc;
+  background: var(--subtle);
   font-weight: 650;
 }
 .body .document-table :is(td, th) > :first-child {
@@ -28,7 +28,7 @@
   margin-bottom: 0;
 }
 .body .document-table .selected-cell {
-  background: #bde8ff;
+  background: var(--tint);
 }
 @media screen {
   .document-table col {

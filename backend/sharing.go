@@ -124,7 +124,7 @@ func (s *server) readLink(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var d document
-	err := s.docs.FindOne(r.Context(), bson.M{"_id": r.PathValue("id"), "link": req.Token, "trashedAt": nil, "$or": bson.A{bson.M{"expires": nil}, bson.M{"expires": bson.M{"$gt": time.Now()}}}}, options.FindOne().SetProjection(bson.M{"kind": 1, "state": 1, "attachments.id": 1, "attachments.name": 1, "attachments.bytes": 1})).Decode(&d)
+	err := s.docs.FindOne(r.Context(), bson.M{"_id": r.PathValue("id"), "link": req.Token, "trashedAt": nil, "$or": bson.A{bson.M{"expires": nil}, bson.M{"expires": bson.M{"$gt": time.Now()}}}}, options.FindOne().SetProjection(bson.M{"kind": 1, "state": 1, "attachments.id": 1, "attachments.name": 1, "attachments.bytes": 1, "attachments.imageType": 1})).Decode(&d)
 	if err == mongo.ErrNoDocuments {
 		fail(w, 404, "Link unavailable")
 		return

@@ -1,5 +1,6 @@
 import { apiResponse, request } from './api'
 import { guestMode, guestThemeKey } from './guestTheme'
+import { applyPalette, neutral, neutralColors } from './neutral'
 
 // Sign-in needs no React, editor, fonts or export libraries. Keep the HTML form
 // in place until we know which workspace (if any) belongs to this session.
@@ -16,6 +17,7 @@ let mode = guestMode()
 function applyTheme() {
   const dark = mode === 'system' ? system.matches : mode === 'dark'
   document.documentElement.dataset.theme = dark ? 'dark' : 'light'
+  applyPalette(neutral.id, neutralColors(dark))
   theme.title = dark ? 'Switch to light mode' : 'Switch to dark mode'
   theme.setAttribute('aria-label', theme.title)
 }
@@ -40,6 +42,7 @@ async function openWorkspace(username: string) {
 }
 
 function showLogin(googleEnabled: boolean) {
+  document.title = 'Sign in'
   system.addEventListener('change', applyTheme)
   theme.onclick = () => {
     mode = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'
@@ -72,6 +75,7 @@ function showLogin(googleEnabled: boolean) {
   let register = false
   switchAccount.onclick = () => {
     register = !register
+    document.title = register ? 'Create your account' : 'Sign in'
     message('')
     page.querySelector('h1')!.textContent = register
       ? 'Create your account'
@@ -151,6 +155,7 @@ async function start() {
     form.hidden = true
     theme.hidden = true
     page.querySelector('h1')!.textContent = 'Unable to connect to SyncSpace'
+    document.title = 'Unable to connect'
     const info = page.querySelector('p')!
     info.setAttribute('role', 'alert')
     info.textContent =

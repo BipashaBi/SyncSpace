@@ -139,7 +139,7 @@ func (r *room) receive(c *peer, f frame) bool {
 // is safe because Yjs identifies inserted items by writer ID and logical clock.
 func (r *room) commit() {
 	r.timer = nil
-	j := job{State: r.doc.State, Kind: r.doc.Kind}
+	j := job{State: r.doc.State, Kind: r.doc.Kind, ImageIDs: r.doc.imageIDs()}
 	var batch []*peer
 	for c := range r.clients {
 		if c.pending == nil {

@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react'
-import { Download, File, Paperclip, Trash2, Upload, X } from 'lucide-react'
-import { api, apiResponse } from '../api'
+import { Download, ImagePlus, File, Paperclip, Trash2, Upload, X } from 'lucide-react'
+import { attachmentAccess } from './imageFiles'
+import { apiResponse } from '../api'
 import type { FileSession } from './useFile'
 import type { Attachment } from './RoomProvider'
 
@@ -9,7 +10,13 @@ function size(bytes: number) {
   return bytes < MB ? Math.ceil(bytes / 1024) + ' KB' : (bytes / MB).toFixed(1) + ' MB'
 }
 
-export default function Attachments({ doc }: { doc: FileSession }) {
+export default function Attachments({
+  doc,
+  insert,
+}: {
+  doc: FileSession
+  insert: (id: string) => void
+}) {
   const dialog = useRef<HTMLDialogElement>(null)
   const input = useRef<HTMLInputElement>(null)
   const [busy, setBusy] = useState('')
@@ -17,10 +24,7 @@ export default function Attachments({ doc }: { doc: FileSession }) {
   const [drag, setDrag] = useState(false)
   const files = doc.attachments
   const total = files.reduce((sum, file) => sum + file.bytes, 0)
-  const url = api + '/documents/' + encodeURIComponent(doc.roomId) + '/attachments'
-  const headers: Record<string, string> = {}
-  if (doc.provider.preview) headers['X-SyncSpace-View'] = doc.provider.preview
-  else if (doc.provider.editToken) headers['X-SyncSpace-Edit'] = doc.provider.editToken
+  const { url, headers } = attachmentAccess(doc.roomId, doc.provider)
 
   async function run(message: string, action: () => Promise<void>) {
     if (busy) return
@@ -110,8 +114,9 @@ export default function Attachments({ doc }: { doc: FileSession }) {
         {doc.editable ? (
           <>
             <p>
-              Anyone with access to this document can download these files. Attachments stay
-              separate from the PDF.
+              Anyone with access to this document can download these files. The PDF includes images
+              on the page and in the letterhead. Removing an image from the page keeps its file
+              here.
             </p>
             <input
               ref={input}
@@ -168,6 +173,20 @@ export default function Attachments({ doc }: { doc: FileSession }) {
                   <bdi>{file.name}</bdi>
                   <small>{size(file.bytes)}</small>
                 </div>
+                {doc.editable && file.imageType && (
+                  <button
+                    className="tool"
+                    title="Insert into document"
+                    aria-label={'Insert ' + file.name + ' into document'}
+                    disabled={!!busy || doc.status === 'offline'}
+                    onClick={() => {
+                      dialog.current?.close()
+                      insert(file.id)
+                    }}
+                  >
+                    <ImagePlus size={17} />
+                  </button>
+                )}
                 <button
                   className="tool"
                   title="Download"

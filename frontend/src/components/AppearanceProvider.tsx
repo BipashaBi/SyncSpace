@@ -1,3 +1,4 @@
+import { applyPalette } from '../neutral'
 import { OptionsContext, optionDefaults } from '../workspaceOptions'
 import { EditorPreferencesContext, editorDefaults } from '../editorPreferences'
 import { PreferenceStore } from '../preferenceStore'
@@ -35,8 +36,8 @@ export default function AppearanceProvider({
       contrast: String(prefs.contrast),
       motion: prefs.motion ? 'reduce' : 'normal',
     })
-    const palette = colors(activePalette(prefs), dark, prefs.contrast)
-    for (const [key, value] of Object.entries(palette)) root.style.setProperty(key, value)
+    const palette = activePalette(prefs)
+    applyPalette(palette.id, colors(palette, dark, prefs.contrast))
   }, [prefs, dark])
   return (
     <AppearanceContext.Provider value={store}>

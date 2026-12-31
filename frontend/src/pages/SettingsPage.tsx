@@ -213,7 +213,7 @@ export default function SettingsPage() {
   const page = settingPages.find(([path]) => path === section)
   const heading = page?.[1] ?? 'Settings'
   useEffect(() => {
-    document.title = heading + ' · SyncSpace'
+    document.title = heading
   }, [heading])
   if (!page) return <Navigate to="/settings/profile" replace />
   function leave(e: MouseEvent<HTMLAnchorElement>) {

@@ -32,7 +32,7 @@ type appearance struct {
 var hexColor = regexp.MustCompile("^#[0-9a-fA-F]{6}$")
 var customID = regexp.MustCompile("^custom-[0-9a-f]{16}$")
 var builtInThemes = map[string]string{
-	"sky": "Sky Blue", "ocean": "Ocean", "mint": "Mint", "forest": "Forest",
+	"neutral": "Neutral", "sky": "Sky Blue", "ocean": "Ocean", "mint": "Mint", "forest": "Forest",
 	"peach": "Peach", "rose": "Rose", "honey": "Honey", "graphite": "Graphite",
 }
 
@@ -46,7 +46,11 @@ func (p appearance) valid() bool {
 	ids, names := map[string]bool{}, map[string]bool{}
 	for id, name := range builtInThemes {
 		ids[id] = true
-		names[strings.ToLower(name)] = true
+		// Older accounts could already have a personal theme called Neutral.
+		// Keep accepting that label so saves still work. IDs distinguish them.
+		if id != "neutral" {
+			names[strings.ToLower(name)] = true
+		}
 	}
 	for _, c := range p.Custom {
 		name := strings.ToLower(c.Name)
